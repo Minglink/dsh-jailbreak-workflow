@@ -1,6 +1,6 @@
 # OpenAI Codex MCP configuration (~/.codex/config.toml)
-# Or run: codex mcp add jailbreak-workflow -- npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz mcp
+# Or run: codex mcp add jailbreak-workflow -- npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz mcp
 
 [mcp_servers.jailbreak-workflow]
 command = "npx"
-args = ["-y", "https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz", "mcp"]
+args = ["-y", "https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz", "mcp"]

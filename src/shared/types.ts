@@ -338,6 +338,8 @@ export interface InputData {
 }
 
 export interface NodeData {
+  /** 本机模型配置的稳定标识。工作流、版本与实例只保存引用。 */
+  modelRef?: string
   /** 显示名。不要求唯一、不参与寻址与排序；缺省或空串时回落渲染 `id`。**不得含换行或 `|`**。 */
   label?: string
   /** 一句话说明这一步做什么（给人看：步骤库、卡片）。**不进计划**，也不进载荷。 */

@@ -20,6 +20,7 @@ import css from './topbar.module.css'
 import ui from './ui.module.css'
 
 export interface LaunchProps {
+  direct?: boolean
   t: T
   /** 图是空的：预览、执行都不能点。 */
   empty: boolean
@@ -78,106 +79,120 @@ export function Launch(props: LaunchProps): React.JSX.Element {
         <Icon name="eye" size={16} />
       </button>
       <span className={ui.divider} />
-      <Popover
-        open={open}
-        onClose={close}
-        align="end"
-        label={t('launch.pick')}
-        className={css.picker}
-        trigger={
-          <div className={css.run} data-disabled={runDisabled} data-open={open}>
-            <button
-              type="button"
-              className={css.runMain}
-              data-tip={runTip}
-              aria-label={runTip}
-              data-testid="wl-run-start"
-              data-busy={props.starting}
-              // 不能点时也要看得到原因：灰掉但保留悬停提示。
-              aria-disabled={runDisabled}
-              onClick={() => {
-                if (runDisabled) return
-                if (props.canCreate) run(null)
-                else if (props.session !== undefined) run(props.session)
-              }}
-            >
-              <SwapIcon name={props.starting ? 'reload' : 'play'} size={13} />
-              <span className={css.runText}>{t('launch.run')}</span>
-            </button>
-            <button
-              type="button"
-              className={css.runMore}
-              data-tip={t('launch.pick')}
-              aria-label={t('launch.pick')}
-              aria-expanded={open}
-              aria-haspopup="dialog"
-              data-testid="wl-run-more"
-              aria-disabled={runDisabled}
-              onClick={() => {
-                if (runDisabled) return
-                if (open) close()
-                else setOpen(true)
-              }}
-            >
-              <Icon name="chevronDown" size={14} />
-            </button>
+      {props.direct ? (
+        <button
+          type="button"
+          className={ui.btn}
+          data-testid="wl-run-start"
+          disabled={runDisabled}
+          data-tip={t(props.blocked ?? 'model.direct')}
+          onClick={() => run(props.session ?? null)}
+        >
+          <SwapIcon name={props.starting ? 'reload' : 'play'} size={13} />
+          {t('launch.run')}
+        </button>
+      ) : (
+        <Popover
+          open={open}
+          onClose={close}
+          align="end"
+          label={t('launch.pick')}
+          className={css.picker}
+          trigger={
+            <div className={css.run} data-disabled={runDisabled} data-open={open}>
+              <button
+                type="button"
+                className={css.runMain}
+                data-tip={runTip}
+                aria-label={runTip}
+                data-testid="wl-run-start"
+                data-busy={props.starting}
+                // 不能点时也要看得到原因：灰掉但保留悬停提示。
+                aria-disabled={runDisabled}
+                onClick={() => {
+                  if (runDisabled) return
+                  if (props.canCreate) run(null)
+                  else if (props.session !== undefined) run(props.session)
+                }}
+              >
+                <SwapIcon name={props.starting ? 'reload' : 'play'} size={13} />
+                <span className={css.runText}>{t('launch.run')}</span>
+              </button>
+              <button
+                type="button"
+                className={css.runMore}
+                data-tip={t('launch.pick')}
+                aria-label={t('launch.pick')}
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                data-testid="wl-run-more"
+                aria-disabled={runDisabled}
+                onClick={() => {
+                  if (runDisabled) return
+                  if (open) close()
+                  else setOpen(true)
+                }}
+              >
+                <Icon name="chevronDown" size={14} />
+              </button>
+            </div>
+          }
+        >
+          {props.canCreate && (
+            <>
+              <button
+                type="button"
+                className={cx(ui.menuItem, css.newSession)}
+                data-testid="wl-run-new"
+                onClick={() => run(null)}
+              >
+                <Icon name="plus" size={15} />
+                <span className={ui.menuLabel}>{t('launch.newSession')}</span>
+                <span className={ui.menuMeta}>{t('launch.default')}</span>
+              </button>
+              <div className={ui.menuSep} />
+            </>
+          )}
+          <div className={css.search}>
+            <Icon name="search" size={14} />
+            <input
+              className={css.searchInput}
+              value={query}
+              placeholder={t('launch.search')}
+              aria-label={t('launch.search')}
+              data-testid="wl-run-search"
+              // biome-ignore lint/a11y/noAutofocus: 打开就是为了找一个会话
+              autoFocus
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
           </div>
-        }
-      >
-        {props.canCreate && (
-          <>
-            <button
-              type="button"
-              className={cx(ui.menuItem, css.newSession)}
-              data-testid="wl-run-new"
-              onClick={() => run(null)}
-            >
-              <Icon name="plus" size={15} />
-              <span className={ui.menuLabel}>{t('launch.newSession')}</span>
-              <span className={ui.menuMeta}>{t('launch.default')}</span>
-            </button>
-            <div className={ui.menuSep} />
-          </>
-        )}
-        <div className={css.search}>
-          <Icon name="search" size={14} />
-          <input
-            className={css.searchInput}
-            value={query}
-            placeholder={t('launch.search')}
-            aria-label={t('launch.search')}
-            data-testid="wl-run-search"
-            // biome-ignore lint/a11y/noAutofocus: 打开就是为了找一个会话
-            autoFocus
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
-        </div>
-        <div className={css.list} role="listbox" aria-label={t('launch.pick')}>
-          {filtered.length === 0 && <p className={css.emptyLine}>{t('launch.none')}</p>}
-          {filtered.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              role="option"
-              aria-selected={row.id === props.session}
-              className={ui.menuItem}
-              data-value={row.id}
-              data-testid="wl-run-session"
-              onClick={() => run(row.id)}
-            >
-              <span className={css.sessionDot} data-running={row.running} />
-              <span className={ui.menuLabel}>{row.title}</span>
-              <span className={ui.menuMeta}>
-                {row.id === props.session
-                  ? t('launch.here')
-                  : row.running
-                    ? t('launch.running')
-                    : shortTime(row.updatedAt)}
-              </span>
-            </button>
-          ))}
-        </div>
-      </Popover>
+          <div className={css.list} role="listbox" aria-label={t('launch.pick')}>
+            {filtered.length === 0 && <p className={css.emptyLine}>{t('launch.none')}</p>}
+            {filtered.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                role="option"
+                aria-selected={row.id === props.session}
+                className={ui.menuItem}
+                data-value={row.id}
+                data-testid="wl-run-session"
+                onClick={() => run(row.id)}
+              >
+                <span className={css.sessionDot} data-running={row.running} />
+                <span className={ui.menuLabel}>{row.title}</span>
+                <span className={ui.menuMeta}>
+                  {row.id === props.session
+                    ? t('launch.here')
+                    : row.running
+                      ? t('launch.running')
+                      : shortTime(row.updatedAt)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Popover>
+      )}
     </div>
   )
 }

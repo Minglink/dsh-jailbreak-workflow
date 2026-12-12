@@ -13,7 +13,8 @@ import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { pickTemplateAppearance } from '../../shared/appearance.ts'
 import { orderedInputs } from '../../shared/inputs.ts'
-import { isInput, isResource, SETTINGS_CONFLICT_ID } from '../../shared/model.ts'
+import { isInput, isResource, isStep, SETTINGS_CONFLICT_ID } from '../../shared/model.ts'
+import { type ModelTrace, usesStepModels } from '../../shared/models.ts'
 import { stepMemories } from '../../shared/presets.ts'
 import type {
   InputAnswer,
@@ -52,12 +53,13 @@ import { InputsDialog } from './InputsDialog.tsx'
 import { Inspector } from './Inspector.tsx'
 import { Library } from './Library.tsx'
 import { MemoryPicker } from './MemoryPicker.tsx'
+import { ModelConsole, Models, useModels } from './ModelConsole.tsx'
 import { ExitSeat, expectCanvasMove, SWITCH_HOLD_MS, useSwapHold, useViewGhost } from './motion.tsx'
 import { PlanDialog } from './PlanDialog.tsx'
 import { cx, ModalHostProvider } from './primitives.tsx'
 import { QuickAdd } from './QuickAdd.tsx'
 import { TextDialog } from './RunItemDialog.tsx'
-import { RunView } from './RunView.tsx'
+import { RunView, type RunViewProps } from './RunView.tsx'
 import { SettingsDialog } from './SettingsDialog.tsx'
 import { StepPanel } from './StepPanel.tsx'
 import css from './shell.module.css'
@@ -145,6 +147,12 @@ function CanvasLayer(props: {
 }
 
 export function WorkflowView(props: WorkflowViewProps): React.JSX.Element {
+  return <ProductCanvas {...props} t={props.t as T} />
+}
+
+export function ProductCanvas(
+  props: WorkflowViewInjected & { t: T; openView(view: string, focus: string): void },
+): React.JSX.Element {
   return (
     // `ReactFlowProvider` 在根边界**外面**：画布、属性面板、定位/整理都要用它的 store。
     // 边界重试重挂的是 `Shell` 那一棵，Provider 留在外面就一直在——不然重试回来第一帧缺 context，
@@ -197,6 +205,22 @@ function singleFlight(run: () => Promise<void>): () => Promise<void> {
     }
   }
   return once
+}
+
+function ViewProviders({
+  modalHost,
+  models,
+  children,
+}: {
+  modalHost: HTMLElement | null
+  models: ReturnType<typeof useModels>
+  children: React.ReactNode
+}) {
+  return (
+    <ModalHostProvider value={modalHost}>
+      <Models.Provider value={models}>{children}</Models.Provider>
+    </ModalHostProvider>
+  )
 }
 
 function Shell(props: {
@@ -328,10 +352,11 @@ function Shell(props: {
   // ── 执行 ────────────────────────────────────────────────────
   const sessionRows = useSessionRows(props.sessions)
   const [starting, setStarting] = useState(false)
+  const direct = usesStepModels(state.doc)
   const launchBlocked: LocaleKey | null =
-    props.sessions === undefined || !props.sessions.available()
+    !direct && (props.sessions === undefined || !props.sessions.available())
       ? 'launch.noBridge'
-      : props.session === undefined
+      : !direct && props.session === undefined
         ? 'launch.noSession'
         : wf.conflict !== null
           ? 'launch.conflict'
@@ -359,22 +384,39 @@ function Shell(props: {
    * @param answers - 用户在「执行前填写」里的回答（图里有输入节点时）。
    */
   const startRun = useCallback(
-    async (target: string | null, answers?: Record<string, InputAnswer>): Promise<void> => {
+    async (
+      target: string | null,
+      answers?: Record<string, InputAnswer>,
+      onlyStep?: string,
+    ): Promise<void> => {
       const name = state.name
       const bridge = props.sessions
-      if (name === null || bridge === undefined || props.session === undefined) return
+      if (name === null || (!direct && props.session === undefined)) return
       setStarting(true)
       try {
         if (!(await wf.flush())) throw new Error(t('launch.unsaved'))
-        const session = target ?? (await bridge.create(props.session, sessionCwd))
+        const session = direct
+          ? props.session
+          : (target ??
+            (props.session ? await bridge?.create(props.session, sessionCwd) : undefined))
+        if (!direct && !session) throw new Error(t('launch.noBridge'))
         const row = sessionRows.find((candidate) => candidate.id === session)
         const cwd = row?.cwd ?? (target === null ? sessionCwd : undefined)
         const started = await props.rpc.call('run/start', {
           workflow: name,
+          direct,
+          onlyStep,
           session,
           ...(cwd === undefined ? {} : { cwd }),
           ...(answers === undefined ? {} : { answers }),
         })
+        if (started.direct) {
+          seenCurrent.current = started.instance.id
+          openRun(started.instance.id)
+          void refreshRunsSoon()
+          return
+        }
+        if (!bridge || !session) throw new Error(t('launch.noBridge'))
         try {
           await bridge.deliver(session, started.prompt)
         } catch (error) {
@@ -400,6 +442,7 @@ function Shell(props: {
     },
     [
       state.name,
+      direct,
       props.sessions,
       props.rpc,
       props.session,
@@ -417,16 +460,16 @@ function Shell(props: {
    * 「执行」的入口：图里有输入节点就先弹「执行前填写」，填好再执行；没有就直接执行。
    * 上一次填的回答按工作流记着（只在这个视图里），再执行时预先填好。
    */
-  const [asking, setAsking] = useState<{ target: string | null } | null>(null)
+  const [asking, setAsking] = useState<{ target: string | null; onlyStep?: string } | null>(null)
   const lastAnswers = useRef(new Map<string, Record<string, InputAnswer>>())
   const launch = useCallback(
-    (target: string | null): void => {
+    (target: string | null, onlyStep?: string): void => {
       const doc = state.doc
       if (doc?.nodes.some(isInput)) {
-        setAsking({ target })
+        setAsking({ target, onlyStep })
         return
       }
-      void startRun(target)
+      void startRun(target, undefined, onlyStep)
     },
     [state.doc, startRun],
   )
@@ -534,10 +577,12 @@ function Shell(props: {
     if (narrow && (state.selection !== null || focus !== null)) setLibraryDrawer(false)
   }, [narrow, state.selection, focus])
 
-  const hasInspector = (state.selection !== null || focus !== null) && !narrow
+  const consoleInset = narrow
+    ? Math.min(280, Math.max(192, size.width * 0.43), size.width * 0.55) + 8
+    : inspectorW + GAP
   const insets = {
     left: libraryOpen && !narrow ? LIBRARY_W + GAP : 0,
-    right: hasInspector ? inspectorW + GAP : 0,
+    right: consoleInset,
   }
   const insetsRef = useRef(insets)
   insetsRef.current = insets
@@ -563,6 +608,15 @@ function Shell(props: {
     },
     [flow],
   )
+
+  // 跨越窄屏断点，主机侧栏会变成抽屉。等画布量好新宽度再把步骤放进余下的视口。
+  const previousNarrow = useRef(narrow)
+  useEffect(() => {
+    if (previousNarrow.current === narrow) return
+    previousNarrow.current = narrow
+    const timer = window.setTimeout(() => fitAll({ duration: 0 }), 180)
+    return () => window.clearTimeout(timer)
+  }, [narrow, fitAll])
 
   /** 等新坐标渲染并量完尺寸再看全图。 */
   const fitSoon = useCallback((): void => {
@@ -889,6 +943,46 @@ function Shell(props: {
     (runId === null &&
       live &&
       (focus !== null || (doc !== null && analysis !== null && state.selection !== null)))
+  const bind = useCallback(
+    (id: string, ref: string) => {
+      wf.edit({ type: 'patchNode', id, patch: { modelRef: ref || undefined } })
+      if (state.selection?.kind !== 'node' || state.selection.id !== id)
+        select({ kind: 'node', id })
+    },
+    [wf.edit, state.selection, select],
+  )
+  const models = useModels(props.rpc, t, runId === null ? bind : undefined)
+  const [tracking, setTracking] = useState<RunViewProps['tracking']>()
+  const onCallChange = useCallback(
+    (trace: ModelTrace, first: boolean, changed: boolean, follow: boolean) => {
+      if (!runId) return
+      const m = trace.metrics
+      const latest =
+        trace.status === 'running' && trace.index === trace.steps.length - 1
+          ? trace.call
+          : undefined
+      setTracking({
+        live: latest && {
+          id: latest.step,
+          round: latest.round ?? 1,
+          done: latest.output !== undefined,
+          parents: latest.sources ?? [],
+        },
+        run: runId,
+        status: trace.status,
+        step: follow ? trace.call?.step : undefined,
+        progress: m ? { done: m.completed + m.skipped, total: m.total } : undefined,
+      })
+      if (first) setRunPanel(false)
+      if (changed && (first || trace.status !== 'running')) {
+        reloadRun.current?.()
+        void refreshRunsSoon()
+      }
+    },
+    [runId, refreshRunsSoon],
+  )
+  const selectedStep = doc?.nodes.filter(isStep).find((node) => node.id === selectedNode)
+  const partial = direct && doc?.nodes.some((node) => isStep(node) && !node.data.modelRef)
   const hub = hubOpen && (
     // 工作流中心一层：这里一次列出所有工作流、实例与记忆（十几个到上百个时数据面最大），
     // 它自己抛错只坏这个对话框，不该把底下的画布与顶栏一起带走。
@@ -942,7 +1036,21 @@ function Shell(props: {
         aria-label={t('tab.label')}
         onKeyDown={onKeyDown}
       >
-        <ModalHostProvider value={modalHost}>
+        <ViewProviders modalHost={modalHost} models={models}>
+          {(runId !== null || live) && (
+            <ErrorBoundary label="inspector" t={t}>
+              <ModelConsole
+                key={runId ?? 'template'}
+                onCallChange={onCallChange}
+                runId={runId ?? undefined}
+                summary={runId ? runs.list.find((run) => run.id === runId) : undefined}
+                step={runId === null ? selectedStep : undefined}
+                partial={partial}
+                starting={starting || launchBlocked !== null}
+                tryStep={(id) => launch(props.session ?? null, id)}
+              />
+            </ErrorBoundary>
+          )}
           {runId !== null ? (
             <>
               {/*
@@ -965,6 +1073,8 @@ function Shell(props: {
                   onSaveTemplate={wf.saveTemplate}
                   narrow={narrow}
                   inspectorW={inspectorW}
+                  consoleInset={consoleInset}
+                  tracking={tracking?.run === runId ? tracking : undefined}
                   panelOpen={runPanel}
                   onPanel={setRunPanel}
                   onOpenRun={openRun}
@@ -1246,18 +1356,20 @@ function Shell(props: {
                   inputs={orderedInputs(doc)}
                   initial={lastAnswers.current.get(state.name)}
                   where={
-                    asking.target === null
-                      ? t('launch.newSession')
-                      : asking.target === props.session
-                        ? t('launch.here')
-                        : (sessionRows.find((row) => row.id === asking.target)?.title ??
-                          asking.target)
+                    direct
+                      ? t('model.direct')
+                      : asking.target === null
+                        ? t('launch.newSession')
+                        : asking.target === props.session
+                          ? t('launch.here')
+                          : (sessionRows.find((row) => row.id === asking.target)?.title ??
+                            asking.target)
                   }
                   onSubmit={(answers) => {
                     const target = asking.target
                     if (state.name !== null) lastAnswers.current.set(state.name, answers)
                     setAsking(null)
-                    void startRun(target, answers)
+                    void startRun(target, answers, asking.onlyStep)
                   }}
                   onClose={() => setAsking(null)}
                 />
@@ -1332,6 +1444,7 @@ function Shell(props: {
                 onLocate={locate}
                 onPreview={() => setPlanOpen(true)}
                 launch={{
+                  direct,
                   blocked: launchBlocked,
                   starting,
                   session: props.session,
@@ -1358,7 +1471,7 @@ function Shell(props: {
               />
             </ErrorBoundary>
           </div>
-        </ModalHostProvider>
+        </ViewProviders>
         <TipLayer root={modalHost} />
       </div>
     </BoardThemeContext.Provider>

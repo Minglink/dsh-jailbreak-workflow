@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, resolve } from 'node:path'
 import { transform } from 'lightningcss'
-import { defineConfig } from 'tsdown'
+import { defineConfig, type UserConfig } from 'tsdown'
 
 const require_ = createRequire(import.meta.url)
 
@@ -52,6 +52,7 @@ export default defineConfig([
     clean: false,
     deps: {
       neverBundle: [/^@deepseek-ai\//],
+      alwaysBundle: [/^jose($|\/)/],
     },
   },
   {
@@ -66,7 +67,7 @@ export default defineConfig([
     deps: {
       // Bundle runtime deps into `lib/universal.mjs` so unzipped release archives and
       // Antigravity sidecars run standalone with zero `node_modules` required.
-      alwaysBundle: [/^fflate($|\/)/, /^pathe($|\/)/, /^yaml($|\/)/],
+      alwaysBundle: [/^jose($|\/)/, /^fflate($|\/)/, /^pathe($|\/)/, /^yaml($|\/)/],
     },
     plugins: [
       {
@@ -94,7 +95,7 @@ export default defineConfig([
     deps: {
       // Bundle runtime deps into `lib/cli.mjs` so `node package/lib/cli.mjs` works
       // directly from `dsh-jailbreak-workflow-local.zip` without installing `node_modules`.
-      alwaysBundle: [/^fflate($|\/)/, /^pathe($|\/)/, /^yaml($|\/)/],
+      alwaysBundle: [/^jose($|\/)/, /^fflate($|\/)/, /^pathe($|\/)/, /^yaml($|\/)/],
     },
     outputOptions: {
       banner: '#!/usr/bin/env node',
@@ -113,20 +114,31 @@ export default defineConfig([
       },
     ],
   },
-  {
+  browserBundle(false),
+  browserBundle(true),
+])
+
+function browserBundle(standalone: boolean): UserConfig {
+  return {
     // Browser half: the React Flow canvas, the workflow picker, the plan preview.
-    entry: { client: 'src/client/index.ts' },
+    entry: standalone ? { canvas: 'src/client/canvas.tsx' } : { client: 'src/client/index.ts' },
     outDir: 'lib',
-    format: ['cjs'],
+    format: standalone ? ['esm'] : ['cjs'],
     platform: 'browser',
     dts: false,
     sourcemap: true,
     clean: false,
     deps: {
-      neverBundle: CLIENT_EXTERNALS,
+      neverBundle: standalone ? [] : CLIENT_EXTERNALS,
       // tsdown 默认会把 `dependencies` 外部化——但 `@xyflow/react` / `elkjs` / `pathe` / `markdown-it`
       // 是我们自己的产物，必须**打进来**：模块加载器只认冻结的平台 externals，留在 require() 里就是运行时报错。
-      alwaysBundle: [/^@xyflow\//, /^elkjs($|\/)/, /^pathe($|\/)/, /^markdown-it($|\/|-)/],
+      alwaysBundle: [
+        ...(standalone ? [/^react(-dom)?($|\/)/, /^scheduler($|\/)/] : []),
+        /^@xyflow\//,
+        /^elkjs($|\/)/,
+        /^pathe($|\/)/,
+        /^markdown-it($|\/|-)/,
+      ],
     },
     define: {
       'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
@@ -140,7 +152,7 @@ export default defineConfig([
         name: 'jailbreak-workflow-bundle-purity',
         resolveId(source: string) {
           if (!source.startsWith('@deepseek-ai/')) return null
-          if (CLIENT_EXTERNALS.includes(source)) return null
+          if (!standalone && CLIENT_EXTERNALS.includes(source)) return null
           throw new Error(
             `client bundle purity: "${source}" is not a platform module — cross-plugin value imports are forbidden`,
           )
@@ -191,13 +203,15 @@ export default defineConfig([
         },
       },
     ],
-    outputOptions: {
-      entryFileNames: 'client.js',
-      // 模块加载器只认这一个文件：按需 import() 的模块（ELK）也内联进来，不拆出单独的块。
-      codeSplitting: false,
-      banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(ID)}, factory: (require) => {`,
-      footer: 'return module.exports; } });',
-      intro: 'var module = { exports: {} }; var exports = module.exports;',
-    },
-  },
-])
+    outputOptions: standalone
+      ? { entryFileNames: 'canvas.js', codeSplitting: false }
+      : {
+          entryFileNames: 'client.js',
+          // 模块加载器只认这一个文件：按需 import() 的模块（ELK）也内联进来，不拆出单独的块。
+          codeSplitting: false,
+          banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(ID)}, factory: (require) => {`,
+          footer: 'return module.exports; } });',
+          intro: 'var module = { exports: {} }; var exports = module.exports;',
+        },
+  }
+}

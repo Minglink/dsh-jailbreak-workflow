@@ -28,11 +28,11 @@ echo "$env:DSH_PROFILE_DIR"   # that profile's directory — this is where the p
 ### A. Install from the GitHub Release (recommended, no npm account needed)
 
 ```bash
-dsh plugin --profile "$env:DSH_PROFILE" add https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz
+dsh plugin --profile "$env:DSH_PROFILE" add https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz
 dsh web
 ```
 
-The version is pinned by the tag inside the URL (`v1.1.0`). To upgrade, swap the URL
+The version is pinned by the tag inside the URL (`v1.2.0`). To upgrade, swap the URL
 for a newer tag; browse [Releases](https://github.com/Minglink/dsh-jailbreak-workflow/releases) for
 the list.
 
@@ -55,7 +55,7 @@ No command line needed. Three ways in, best first.
 
 ### A. Local directory (recommended, most reliable)
 
-1. Download [`dsh-jailbreak-workflow-local.zip`](https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/dsh-jailbreak-workflow-local.zip).
+1. Download [`dsh-jailbreak-workflow-local.zip`](https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/dsh-jailbreak-workflow-local.zip).
 2. Extract it — you get a folder named **`package`** containing `package.json`.
 3. Sidebar **Plugins** → **Add plugin** → **Install third-party plugin** → pick **that `package` folder**.
 4. **Restart** DeepSeek Harness.
@@ -122,9 +122,9 @@ Pin a previous version with `dsh plugin --profile "$env:DSH_PROFILE" add @mingli
 Antigravity / Claude Code / Codex / Grok connect over MCP — nothing to install:
 
 ```bash
-npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz mcp
+npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz mcp
 ```
 
-Run `npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz setup all` for each host's registration snippet.
+Run `npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz setup all` for each host's registration snippet.
 
 Next: [create your first workflow](/dsh-jailbreak-workflow/en/start/first-workflow/).

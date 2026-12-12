@@ -17,8 +17,8 @@ import {
   type PluginConfigKey,
   type PluginConfigValues,
   type PluginConfigView,
+  WORKFLOW_ROW_ID,
 } from '../shared/wire.ts'
-import { WORKFLOW_ROW_ID } from './config.ts'
 
 /** 用到的那一小截设置服务（`@deepseek-ai/dsh-settings` 的 `SettingsForms`）。 */
 export interface SettingsPort {

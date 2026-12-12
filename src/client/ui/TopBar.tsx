@@ -50,7 +50,10 @@ export interface TopBarProps {
   onLocate(nodeId: string): void
   onPreview(): void
   /** 「执行」那一半要的东西。 */
-  launch: Pick<LaunchProps, 'blocked' | 'starting' | 'session' | 'rows' | 'canCreate' | 'onRun'>
+  launch: Pick<
+    LaunchProps,
+    'direct' | 'blocked' | 'starting' | 'session' | 'rows' | 'canCreate' | 'onRun'
+  >
   onSettings(): void
   /** 打开这张工作流的版本。 */
   onVersions(): void
@@ -272,6 +275,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           <Launch
             t={t}
             empty={view.doc === null || view.doc.nodes.length === 0}
+            direct={props.launch.direct}
             blocked={props.launch.blocked}
             starting={props.launch.starting}
             session={props.launch.session}

@@ -481,7 +481,7 @@ export function renderStudioHtml(options: StudioHtmlOptions = {}): string {
       <button class="btn" id="btn-layout" title="按拓扑层级一键整理布局 (快捷键 L)">✦ 整理布局</button>
     </div>
     <div class="tb-right">
-      <button class="btn" id="btn-updates" title="检查插件版本与官方工作流库更新">v1.1.0</button>
+      <button class="btn" id="btn-updates" title="检查插件版本与工作流库更新">v1.2.0</button>
       <button class="btn icon-only" id="btn-theme" title="切换深色 / 浅色主题 (快捷键 T)">🌗</button>
       <button class="btn primary" id="btn-plan">⚡ 编译计划</button>
       <button class="btn icon-only" id="btn-refresh" title="刷新数据">↻</button>
@@ -534,9 +534,9 @@ export function renderStudioHtml(options: StudioHtmlOptions = {}): string {
 </div>
 <div class="toast" id="toast"></div>
 <div class="upd-backdrop" id="upd-backdrop">
-  <div class="upd-modal" role="dialog" aria-label="版本与官方工作流库">
+  <div class="upd-modal" role="dialog" aria-label="版本与工作流库">
     <div class="upd-head">
-      <h3>⚡ 版本与官方工作流库</h3>
+      <h3>⚡ 版本与工作流库</h3>
       <div class="upd-actions">
         <button class="btn" id="btn-upd-force">↻ 立即检查</button>
         <button class="btn icon-only" id="btn-upd-close" title="关闭">✕</button>
@@ -1329,8 +1329,7 @@ export function renderStudioHtml(options: StudioHtmlOptions = {}): string {
       state.workflows = data.workflows || [];
       state.runs = data.runs || [];
       if (!state.currentWorkflow && state.workflows.length) {
-        const pref = state.workflows.find((w) => w.name === '破甲制作');
-        state.currentWorkflow = pref ? pref.name : state.workflows[0].name;
+        state.currentWorkflow = state.workflows[0].name;
       }
       renderSidebar();
       if (state.currentWorkflow) await selectWorkflow(state.currentWorkflow, true);
@@ -1489,7 +1488,7 @@ export function renderStudioHtml(options: StudioHtmlOptions = {}): string {
       btn.textContent = '↑ ' + updatable + ' 包可更新';
       btn.classList.add('has-update');
     } else {
-      btn.textContent = 'v' + (u.currentVersion || '1.1.0');
+      btn.textContent = 'v' + (u.currentVersion || '1.2.0');
       btn.classList.remove('has-update');
     }
   }
@@ -1516,7 +1515,7 @@ export function renderStudioHtml(options: StudioHtmlOptions = {}): string {
     const pluginHtml = \`
       <div class="upd-card">
         <div class="upd-meta">
-          <div class="upd-title">插件引擎 v\${esc(u.currentVersion || '1.1.0')} \${pluginStatus}</div>
+          <div class="upd-title">插件引擎 v\${esc(u.currentVersion || '1.2.0')} \${pluginStatus}</div>
           <div class="upd-desc">\${u.error ? esc(u.error) : 'SHA-256 校验同步 · 离线静默降级'}</div>
         </div>
         <div class="upd-actions">\${pluginLinks.join('')}</div>
@@ -1545,9 +1544,9 @@ export function renderStudioHtml(options: StudioHtmlOptions = {}): string {
             </div>
           \`;
         }).join('')
-      : '<div class="empty-state">暂未拉取到官方工作流清单（dsh-workflows）</div>';
+      : '<div class="empty-state">尚无工作流清单，可在启动前设置 JAILBREAK_WORKFLOW_UPDATE_CATALOG_URL。</div>';
 
-    body.innerHTML = pluginHtml + '<div class="sec-head"><span>官方工作流库（SHA-256 校验）</span><span>' + packs.length + '</span></div>' + packsHtml;
+    body.innerHTML = pluginHtml + '<div class="sec-head"><span>工作流库（SHA-256 校验）</span><span>' + packs.length + '</span></div>' + packsHtml;
 
     for (const el of body.querySelectorAll('[data-open-wf]')) {
       el.onclick = () => {

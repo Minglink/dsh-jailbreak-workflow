@@ -23,7 +23,7 @@ Data is not migrated automatically. Change the **Data folder** back to the origi
 
 ## The step limit is exceeded and the workflow cannot run
 
-The default limit is 400 steps. Split the workflow, or raise **Max steps per workflow** in [Plugin settings](/dsh-jailbreak-workflow/en/settings/plugin/).
+The default limit is 2,500 nodes. Split the workflow, or raise **Max steps per workflow** in [Plugin settings](/dsh-jailbreak-workflow/en/settings/plugin/).
 
 ## A run stopped half way
 

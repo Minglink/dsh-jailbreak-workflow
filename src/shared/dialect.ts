@@ -43,6 +43,7 @@ export interface Dialect {
   id: 'dsh' | 'portable'
   /** 「怎么执行」的执行方式。 */
   mode: Record<ExecutionMode, string>
+  stepModels: string
   /** 「怎么执行」的复用执行者（`auto` 不写）。 */
   reuse: Record<Exclude<ReusePolicy, 'auto'>, string>
   /** 「开始之前」：把这次执行设成要完成的目标（设置里「设定目标」开着时）。 */
@@ -178,6 +179,8 @@ export function dshDisplayLine(brief: DisplayBrief, target?: string): string {
 
 export const DSH_DIALECT: Dialect = {
   id: 'dsh',
+  stepModels:
+    '插件按步骤调用绑定的模型，自动记录进度。请在模型控制台查看输入和返回，无需在会话中执行。',
   mode: {
     auto: '不限定——你可以派子代理、可以用 workflow 工具编排、也可以自己直接做。',
     serial:
@@ -264,6 +267,7 @@ function yamlKey(id: string): string {
 
 export const PORTABLE_DIALECT: Dialect = {
   id: 'portable',
+  stepModels: '按流程逐步执行，把结果沿交接连线传给后续步骤。',
   mode: {
     auto: '不限定——你可以自己逐个做，也可以把步骤交给子代理或其他 agent 去做（如果你的环境支持）。',
     serial: DSH_DIALECT.mode.serial,
@@ -292,6 +296,7 @@ export const PORTABLE_DIALECT: Dialect = {
  * 通用口径的计划与任务描述里一个都不能有（`tests/shared/dialect.spec.ts` 守着）。
  */
 export const DSH_ONLY_TERMS = [
+  '模型控制台',
   'jailbreak_workflow',
   'workflow-run-state',
   'workflow-board',

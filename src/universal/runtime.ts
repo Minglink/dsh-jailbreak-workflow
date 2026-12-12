@@ -9,14 +9,16 @@
  * @module @minglink/dsh-jailbreak-workflow/universal/runtime
  */
 
+import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
 import { getAuthoringSkillSpec } from '../host/authoringSkill.ts'
 import { getBoardSkillSpec } from '../host/boardSkill.ts'
+import { ModelStore, modelHome } from '../host/models/catalog.ts'
+import { ModelExecutor } from '../host/models/executor.ts'
 import type { PackDeps } from '../host/pack/exporter.ts'
 import { applyPack, inspectPack } from '../host/pack/importer.ts'
 import { exportSkill } from '../host/pack/skillExporter.ts'
@@ -55,11 +57,11 @@ export interface UniversalRuntimeOptions {
   workspaceDir?: string
   /** Shared cross-agent skills root (`~/.agents/skills`). */
   skillsRoot?: string
-  /** Max nodes per workflow (default 400). */
+  /** Max nodes per workflow (default 2500). */
   maxNodes?: number
   /** Max tool response bytes (default 262144). */
   maxResultBytes?: number
-  /** Logical session ID for universal MCP clients (default `'universal'`). */
+  /** Logical session ID for universal MCP clients (isolated per runtime unless explicitly shared). */
   sessionId?: string
 }
 
@@ -116,6 +118,8 @@ export interface UniversalRuntime {
   readonly repository: Repository
   readonly runs: RunService
   readonly events: EventEmitter
+  readonly maxNodes: number
+  readonly maxResultBytes: number
   ensureReady(): Promise<void>
   seedBundledPresets(options?: { force?: boolean }): Promise<SeedPresetsResult>
   callTool(
@@ -159,30 +163,18 @@ export function defaultSkillsRoot(): string {
   return join(homedir(), '.agents', 'skills')
 }
 
+/** @deprecated No presets are bundled. Retained for older desktop integrations. */
 export function bundledPresetsDir(): string | null {
-  const here = dirname(fileURLToPath(import.meta.url))
-  const candidates = [
-    resolve(here, 'presets'),
-    resolve(here, '..', 'presets'),
-    resolve(here, '..', '..', 'presets'),
-  ]
-  for (const dir of candidates) {
-    if (existsSync(dir)) return dir
-  }
   return null
 }
-
-const BUNDLED_PRESETS = [
-  { id: 'pojia-craft-v3', file: '破甲制作.jbwf.zip', name: '破甲制作' },
-] as const
 
 export function createUniversalRuntime(options: UniversalRuntimeOptions = {}): UniversalRuntime {
   const dataDir = resolve(options.dataDir ?? defaultDataDir())
   const workspaceDir = resolve(options.workspaceDir ?? process.cwd())
   const skillsRoot = resolve(options.skillsRoot ?? defaultSkillsRoot())
-  const maxNodes = options.maxNodes ?? 400
+  const maxNodes = options.maxNodes ?? 2500
   const maxResultBytes = options.maxResultBytes ?? 262_144
-  const sessionId = options.sessionId ?? 'universal'
+  const sessionId = options.sessionId ?? `desktop-${randomUUID()}`
   const events = new EventEmitter()
 
   const validate = (document: WorkflowDocument, workflow: string) =>
@@ -196,6 +188,7 @@ export function createUniversalRuntime(options: UniversalRuntimeOptions = {}): U
 
   const repository = createRepository({ dataDir, validate })
   const runs = new RunService({
+    models: new ModelExecutor(new ModelStore(modelHome(dataDir)), dataDir),
     dataDir: () => dataDir,
     validate,
   })
@@ -224,6 +217,8 @@ export function createUniversalRuntime(options: UniversalRuntimeOptions = {}): U
     workspaceDir,
     skillsRoot,
     sessionId,
+    maxNodes,
+    maxResultBytes,
     repository,
     runs,
     events,
@@ -235,67 +230,10 @@ export function createUniversalRuntime(options: UniversalRuntimeOptions = {}): U
       await repository.ensureLayout()
     },
 
-    async seedBundledPresets(seedOpts = {}): Promise<SeedPresetsResult> {
+    // Compatibility for hosts calling the pre-1.2 initialization API. Never scan legacy presets.
+    async seedBundledPresets(): Promise<SeedPresetsResult> {
       await runtime.ensureReady()
-      const presetsDir = bundledPresetsDir()
-      const seeded: string[] = []
-      const skipped: string[] = []
-      if (presetsDir === null) return { seeded, skipped }
-
-      const markerFile = join(dataDir, '.seeded-presets.json')
-      let recorded = new Set<string>()
-      if (!seedOpts.force && existsSync(markerFile)) {
-        try {
-          const raw = JSON.parse(await readFile(markerFile, 'utf8')) as { ids?: string[] }
-          if (Array.isArray(raw.ids)) recorded = new Set(raw.ids)
-        } catch {
-          recorded = new Set()
-        }
-      }
-
-      const existing = new Set((await repository.list()).workflows.map((w) => w.name.toLowerCase()))
-      let dirty = false
-
-      for (const preset of BUNDLED_PRESETS) {
-        const zipPath = join(presetsDir, preset.file)
-        if (!existsSync(zipPath)) {
-          skipped.push(preset.name)
-          continue
-        }
-        if (
-          !seedOpts.force &&
-          (recorded.has(preset.id) || existing.has(preset.name.toLowerCase()))
-        ) {
-          if (!recorded.has(preset.id)) {
-            recorded.add(preset.id)
-            dirty = true
-          }
-          skipped.push(preset.name)
-          continue
-        }
-        const imported = await runtime.importPackFile(zipPath, {
-          name: preset.name,
-          mode: existing.has(preset.name.toLowerCase()) ? 'merge' : 'new',
-          skillConflict: 'skip',
-        })
-        if (imported.ok) {
-          seeded.push(imported.result.name)
-          recorded.add(preset.id)
-          dirty = true
-        } else {
-          skipped.push(preset.name)
-        }
-      }
-
-      if (dirty) {
-        await mkdir(dataDir, { recursive: true })
-        await writeFile(
-          markerFile,
-          JSON.stringify({ ids: [...recorded], updatedAt: new Date().toISOString() }, null, 2),
-          'utf8',
-        )
-      }
-      return { seeded, skipped }
+      return { seeded: [], skipped: [] }
     },
 
     async callTool(args, override): Promise<JsonValue> {

@@ -23,7 +23,7 @@ description: 运行与设置中的常见问题；安装、卸载与回滚见「�
 
 ## 步骤数超过上限，无法执行
 
-默认上限 400 步。拆分工作流，或在[插件设置](/dsh-jailbreak-workflow/settings/plugin/)调大「单张工作流最多步骤」。
+默认上限 2500 个节点。拆分工作流，或在[插件设置](/dsh-jailbreak-workflow/settings/plugin/)调大「单张工作流最多步骤」。
 
 ## 修改插件设置后没有生效
 

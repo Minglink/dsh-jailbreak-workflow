@@ -17,6 +17,66 @@
     }
   },
   "versions": {
+    "1.2.0": {
+      "zh": {
+        "headline": "每个步骤都能独立选择模型",
+        "items": [
+          {
+            "icon": "sliders",
+            "tone": "blue",
+            "title": "步骤模型",
+            "text": "步骤卡上选模型，随流程保存"
+          },
+          {
+            "icon": "handoff",
+            "tone": "green",
+            "title": "多轮交接",
+            "text": "按步骤和轮次查看交接内容"
+          },
+          {
+            "icon": "play",
+            "tone": "gold",
+            "title": "进度与用量",
+            "text": "查看请求、回复、耗时和用量"
+          },
+          {
+            "icon": "panel",
+            "tone": "teal",
+            "title": "桌面画布",
+            "text": "从 MCP 或命令行打开画布"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Choose a model for each step",
+        "items": [
+          {
+            "icon": "sliders",
+            "tone": "blue",
+            "title": "Step models",
+            "text": "Save a model for each step"
+          },
+          {
+            "icon": "handoff",
+            "tone": "green",
+            "title": "Handoff history",
+            "text": "Trace results by step and round"
+          },
+          {
+            "icon": "play",
+            "tone": "gold",
+            "title": "Progress and usage",
+            "text": "See replies, time and tokens"
+          },
+          {
+            "icon": "panel",
+            "tone": "teal",
+            "title": "Desktop canvas",
+            "text": "Open via MCP or the CLI"
+          }
+        ]
+      }
+    },
     "1.1.0": {
       "zh": {
         "headline": "1.1.0：双层自动检测更新、官方包 SHA-256 一键同步与极速渲染",

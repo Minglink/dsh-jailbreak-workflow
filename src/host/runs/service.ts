@@ -12,9 +12,11 @@ import { rmdir, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { Document, isSeq, parseDocument } from 'yaml'
 import { planIdOf } from '../../shared/compile.ts'
+import { DSH_DIALECT } from '../../shared/dialect.ts'
 import { affectsPlan, describeGraphChange, graphChanges } from '../../shared/graphDiff.ts'
 import { checkAnswers, sameAnswers } from '../../shared/inputs.ts'
 import { idKey, isResource, isStep, readDocument, writeDocument } from '../../shared/model.ts'
+import { usesStepModels } from '../../shared/models.ts'
 import { bindRoot, rootOf, WORKSPACE_ROOT } from '../../shared/outputPaths.ts'
 import { bindDirs } from '../../shared/resources.ts'
 import {
@@ -66,6 +68,7 @@ import {
   type RunLinesResponse,
   type RunStatResponse,
 } from '../../shared/wire.ts'
+import type { ModelExecutor } from '../models/executor.ts'
 import { type CompileBundle, compileDocument } from '../plan.ts'
 import {
   ensureDir,
@@ -99,7 +102,7 @@ import {
   InstanceStore,
   instanceDir,
   isInstanceId,
-  newInstanceId,
+  reserveInstance,
   runDir,
   snapshotFile,
   statePathFor,
@@ -110,6 +113,7 @@ import {
 export type Notify = (session: string, text: string, summary: string) => Promise<boolean>
 
 export interface RunServiceDeps {
+  models?: ModelExecutor
   dataDir: () => string
   /** 校验一张图（计划的「注意事项」要它）；不给就当没有警告。 */
   validate?: (document: WorkflowDocument, workflow: string) => ValidationProblem[]
@@ -471,6 +475,10 @@ export class RunService {
   /** 实例状态文件的解析与校验记忆：过了 racy 窗口凭 stat 命中跳过读盘与图对照校验。 */
   private readonly stateCache = new Map<string, CachedState>()
 
+  get models() {
+    return this.deps.models
+  }
+
   constructor(deps: RunServiceDeps) {
     this.deps = deps
     this.store = new InstanceStore(deps.dataDir)
@@ -535,14 +543,21 @@ export class RunService {
       }
     }
 
-    const id = newInstanceId()
+    let id: string
+    try {
+      id = await reserveInstance(dataDir)
+    } catch (error) {
+      return fail(
+        'io_error',
+        `建工作流实例失败：${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
     const cwd = input.session.cwd
     const statePath = track ? statePathFor(dataDir, id, cwd) : undefined
     const graph = snapshotFile(dataDir, id)
     const snapshot = pinRoot(input.document, id)
     const planId = planIdOf(snapshot)
     try {
-      await ensureDir(runDir(dataDir, id))
       await writeFileAtomic(graph, writeDocument(snapshot))
       const answers = input.answers ?? {}
       if (Object.keys(answers).length > 0) {
@@ -589,6 +604,50 @@ export class RunService {
       if (session !== undefined) index.current[session] = id
     })
     return { ok: true, result: record }
+  }
+
+  /**
+   * 大图直调只有执行器写状态，沿用同一份草稿和状态规则。快速连续的更新合并落盘，
+   * 第一条、最终状态和异常立即写。每次模型请求的明细仍由执行器独立保存。
+   */
+  private async modelWriter(record: InstanceRecord, graph: WorkflowDocument, session: SessionRef) {
+    const path = record.statePath
+    if (!path || graph.nodes.length < 100) {
+      return async (change: StatePatch) => {
+        const result = await this.state(record.id, session, change, true)
+        if (!result.ok) throw new Error(result.error.message)
+      }
+    }
+    const original = await this.readState(record, graph)
+    if (!original.state) throw new Error('无法读取初始工作流状态。')
+    const draft = structuredClone(original.state)
+    const facts = graphFacts(graph)
+    let lastFlush = 0
+    return async (change: StatePatch) => {
+      this.applyPatch(draft as unknown as Record<string, unknown>, change, isoNow())
+      const terminal = draft.status !== 'running'
+      if (!terminal && Date.now() - lastFlush < 500) return
+      const checked = validateRunState(draft, facts, {
+        instance: record.id,
+        workflow: record.workflow,
+        plan: record.planId,
+      })
+      if (!checked.state) throw new Error('工作流状态校验失败。')
+      // JSON 是 YAML 的子集，运行期间用紧凑快照，结束时仍输出常规的带说明 YAML。
+      const text = terminal ? stateText(checked.state) : JSON.stringify(checked.state)
+      await writeFileAtomic(path, text)
+      const info = await stat(path)
+      this.rememberState(record.id, {
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+        hash: sha256Text(text),
+        planId: record.planId,
+        withDoc: true,
+        state: structuredClone(checked.state),
+        issues: checked.issues,
+      })
+      lastFlush = Date.now()
+    }
   }
 
   /** 实例建立时用户给的回答（没有输入节点、或文件不在时是空的）。 */
@@ -662,6 +721,11 @@ export class RunService {
       input.session.cwd,
     )
     if (!check.ok || check.result.problems.length > 0) return check
+    if (usesStepModels(input.document)) {
+      const started = await this.start({ ...input, answers: answers.answers })
+      if (!started.ok) return started
+      return this.resume(started.result.instance.id, input.session)
+    }
     const prepared = await this.prepare({
       workflow: input.workflow,
       document: input.document,
@@ -690,10 +754,12 @@ export class RunService {
     workflow: string
     document: WorkflowDocument
     problems: readonly ValidationProblem[]
-    session: SessionRef & { id: string }
+    session: SessionRef
+    onlyStep?: string
+    goal?: string
     /** 用户在「执行」前填的回答（输入 id → 回答）。 */
     answers?: unknown
-  }): Promise<Outcome<{ instance: InstanceSummary; prompt: string }>> {
+  }): Promise<Outcome<{ instance: InstanceSummary; prompt: string; direct?: true }>> {
     const answers = checkAnswers(input.document, input.answers)
     if (answers.errors.length > 0) {
       return fail('invalid_args', answers.errors.join('；'))
@@ -712,15 +778,40 @@ export class RunService {
         problems: compiled.result.problems,
       })
     }
+    let launch: Awaited<ReturnType<ModelExecutor['prepare']>> | undefined
+    if (usesStepModels(input.document) || input.onlyStep) {
+      if (!this.models) return fail('blocked', '请在 DSH 插件的模型控制台执行此工作流。')
+      try {
+        launch = await this.models.prepare({
+          document: input.document,
+          answers: answers.answers,
+          onlyStep: input.onlyStep,
+          goal: input.goal,
+        })
+      } catch (error) {
+        return fail('blocked', error instanceof Error ? error.message : '模型配置不可用。')
+      }
+    }
     const prepared = await this.prepare({
       workflow: input.workflow,
       document: input.document,
       session: input.session,
       answers: answers.answers,
+      goal: input.goal,
+      track: launch ? true : undefined,
       reuse: false,
     })
     if (!prepared.ok) return prepared
     const id = prepared.result.id
+    if (launch) {
+      try {
+        const writer = await this.modelWriter(prepared.result, input.document, input.session)
+        await launch(id, writer)
+      } catch {
+        await this.remove(id, true)
+        return fail('io_error', '无法写入模型调用记录。')
+      }
+    }
     const { index, byId } = await this.store.readSnapshot()
     const record = byId.get(id)
     if (record === undefined) return fail('not_found', `实例 ${id} 不存在`)
@@ -728,7 +819,8 @@ export class RunService {
       ok: true,
       result: {
         instance: await this.summarize(record, index, input.session.id),
-        prompt: startPrompt(record),
+        prompt: launch ? '' : startPrompt(record),
+        ...(launch ? { direct: true as const } : {}),
       },
     }
   }
@@ -1372,6 +1464,7 @@ export class RunService {
   /** 删实例记录与快照；`withState` 为真时连工作区里的状态文件一起删。 */
   async remove(id: string, withState: boolean): Promise<Outcome<{ removed: true }>> {
     if (!isInstanceId(id)) return fail('invalid_args', `实例 id 不合法：${id}`)
+    if (await this.models?.busy(id)) return fail('blocked', '请先停止模型调用再删除实例。')
     const record = await this.store.update((index) => {
       const found = index.instances.find((candidate) => candidate.id === id)
       if (found === undefined) return null
@@ -1447,6 +1540,22 @@ export class RunService {
     if (record === undefined) return fail('not_found', `实例 ${target} 不存在`)
     const document = await this.snapshot(record)
     if (document === null) return fail('not_found', `实例 ${target} 的图快照不见了`)
+    // 直调实例由执行器持有。其他桌面客户端回看结果时不转移归属或改写运行日志。
+    if (usesStepModels(document)) {
+      const read = await this.readState(record, document)
+      return {
+        ok: true,
+        result: {
+          instance: record.id,
+          planId: record.planId,
+          plan: DSH_DIALECT.stepModels,
+          warnings: [],
+          problems: [],
+          payloadPaths: {},
+          progress: progressReport(record, read, document),
+        },
+      }
+    }
     if (session.id !== undefined) await this.bind(record.id, session.id)
     const compiled = await this.planOf(record, document, session.cwd)
     if (!compiled.ok) return compiled
@@ -1479,6 +1588,7 @@ export class RunService {
     id: string | undefined,
     session: SessionRef,
     patch: StatePatch,
+    fromExecutor = false,
   ): Promise<Outcome<StateReport>> {
     const { index, byId } = await this.store.readSnapshot()
     const target = id ?? (session.id === undefined ? undefined : index.current[session.id])
@@ -1497,6 +1607,8 @@ export class RunService {
       patch.log !== undefined ||
       Object.keys(patch.nodes ?? {}).length > 0
 
+    if (changing && !fromExecutor && (await this.models?.busy(target)))
+      return fail('blocked', '模型正在执行，暂时无法手动改动状态。')
     // 步骤 id 先对一遍：大小写不对、写了文件节点都在这里说清楚。
     for (const key of Object.keys(patch.nodes ?? {})) {
       if (facts.steps.includes(key)) continue
@@ -1717,14 +1829,19 @@ export class RunService {
     graph?: GraphEdit,
     options: { notify?: boolean } = {},
   ): Promise<Outcome<SaveResult>> {
+    if (await this.models?.busy(id)) return fail('blocked', '模型正在执行，请先停止调用。')
     const notify = options.notify !== false
     return this.serial(id, async () => {
       if (!isInstanceId(id)) return fail<SaveResult>('invalid_args', `实例 id 不合法：${id}`)
       const record = (await this.store.readSnapshot()).byId.get(id)
       if (record === undefined) return fail<SaveResult>('not_found', `实例 ${id} 不存在`)
+      const inform =
+        notify &&
+        !usesStepModels(await this.snapshot(record)) &&
+        !usesStepModels(graph?.document ?? null)
       return graph === undefined
-        ? this.saveNow(record, session, edits, note, notify)
-        : this.saveGraph(record, session, edits, note, graph, notify)
+        ? this.saveNow(record, session, edits, note, inform)
+        : this.saveGraph(record, session, edits, note, graph, inform)
     })
   }
 

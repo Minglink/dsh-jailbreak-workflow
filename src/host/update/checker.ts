@@ -4,7 +4,7 @@
  * 两层检查共用同一份 `<dataDir>/.update-cache.json`（原子写盘、6 小时 TTL、ETag 304 省配额、
  * 5 秒硬超时、断网静默回退）：
  * 1. 插件本体：GitHub Releases `latest` API → 严格 semver 比对 + `local.zip`/`.tgz` 资产直链；
- * 2. 官方工作流库：`Minglink/dsh-workflows/catalog.json` → 对比本机仓储版本，并支持按
+ * 2. 工作流库：`catalog.json` → 对比本机仓储版本，并支持按
  *    HTTPS 白名单下载 + SHA-256 核验 + 非破坏性 `merge` 导入。
  *
  * 零外部运行时依赖（纯 Node 22 `fetch` + `node:crypto` + `node:fs`）。
@@ -36,8 +36,8 @@ import { pluginVersion } from '../version.ts'
 export const DEFAULT_RELEASE_API_URL =
   'https://api.github.com/repos/Minglink/dsh-jailbreak-workflow/releases/latest'
 
-export const DEFAULT_CATALOG_URL =
-  'https://raw.githubusercontent.com/Minglink/dsh-workflows/master/catalog.json'
+/** No catalog is contacted until a user or deployment configures one. */
+export const DEFAULT_CATALOG_URL = ''
 
 /** 默认缓存有效期：6 小时。 */
 export const DEFAULT_UPDATE_TTL_MS = 6 * 60 * 60 * 1000
@@ -72,6 +72,7 @@ interface CachedReleaseData {
 
 interface UpdateCacheDisk {
   format: 1
+  sourceHash?: string
   checkedAtMs: number
   releaseEtag?: string
   release?: CachedReleaseData | null
@@ -135,6 +136,7 @@ async function readCache(dataDir: string): Promise<UpdateCacheDisk | null> {
     if (parsed.format !== 1 || typeof parsed.checkedAtMs !== 'number') return null
     return {
       format: 1,
+      ...(typeof parsed.sourceHash === 'string' ? { sourceHash: parsed.sourceHash } : {}),
       checkedAtMs: parsed.checkedAtMs,
       ...(typeof parsed.releaseEtag === 'string' ? { releaseEtag: parsed.releaseEtag } : {}),
       ...(parsed.release !== undefined ? { release: parsed.release } : {}),
@@ -230,7 +232,7 @@ async function fetchJsonWithEtag(
 ): Promise<FetchJsonResult> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json, application/json',
-    'User-Agent': `dsh-jailbreak-workflow/${currentVer || '1.1.0'}`,
+    'User-Agent': `dsh-jailbreak-workflow/${currentVer || '1.2.0'}`,
   }
   if (etag) headers['If-None-Match'] = etag
   try {
@@ -342,7 +344,7 @@ function buildResult(args: {
 }
 
 /**
- * 检查插件本体与官方工作流库更新。
+ * 检查插件本体与工作流库更新。
  *
  * - `force !== true` 且缓存仍在 TTL 内：零网络请求，直接返回缓存的远端数据 + 本机实时状态比对。
  * - 离线/超时/限流：不抛异常，优先回退到缓存数据，否则返回 `status: 'offline'`。
@@ -353,7 +355,7 @@ export async function checkUpdates(
 ): Promise<UpdateCheckResult> {
   const now = deps.now ?? Date.now
   const nowMs = now()
-  const currentVersion = deps.currentVersion ?? (pluginVersion() || '1.1.0')
+  const currentVersion = deps.currentVersion ?? (pluginVersion() || '1.2.0')
   const force = options.force === true
 
   if (!force && (deps.enabled === false || isDisabledByEnv())) {
@@ -370,7 +372,14 @@ export async function checkUpdates(
   const ttlMs = deps.ttlMs ?? DEFAULT_UPDATE_TTL_MS
   const timeoutMs = deps.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS
   const fetchImpl = deps.fetchImpl ?? fetch
-  const cached = await readCache(deps.dataDir)
+  const releaseUrl = resolveReleaseUrl(deps.releaseApiUrl)
+  const catalogUrl = resolveCatalogUrl(deps.catalogUrl)
+  // Ignore data and ETags from an older catalog, including pre-1.2 caches.
+  const sourceHash = createHash('sha256')
+    .update(JSON.stringify([releaseUrl, catalogUrl]))
+    .digest('hex')
+  const stored = await readCache(deps.dataDir)
+  const cached = stored?.sourceHash === sourceHash ? stored : null
 
   if (!force && cached !== null && nowMs - cached.checkedAtMs < ttlMs) {
     const packs = await enrichPacksWithLocalState(deps.repository, cached.catalog ?? [])
@@ -384,12 +393,11 @@ export async function checkUpdates(
     })
   }
 
-  const releaseUrl = resolveReleaseUrl(deps.releaseApiUrl)
-  const catalogUrl = resolveCatalogUrl(deps.catalogUrl)
-
   const [relRes, catRes] = await Promise.all([
     fetchJsonWithEtag(releaseUrl, cached?.releaseEtag, currentVersion, timeoutMs, fetchImpl),
-    fetchJsonWithEtag(catalogUrl, cached?.catalogEtag, currentVersion, timeoutMs, fetchImpl),
+    catalogUrl
+      ? fetchJsonWithEtag(catalogUrl, cached?.catalogEtag, currentVersion, timeoutMs, fetchImpl)
+      : null,
   ])
 
   let nextRelease = cached?.release ?? null
@@ -409,24 +417,25 @@ export async function checkUpdates(
   let nextCatalog = cached?.catalog ?? []
   let nextCatalogEtag = cached?.catalogEtag
   let catalogOk = false
-  if (catRes.kind === 'ok') {
+  if (catRes?.kind === 'ok') {
     const parsed = parseCatalogPayload(catRes.data)
     if (parsed !== null) {
       nextCatalog = parsed
       nextCatalogEtag = catRes.etag
       catalogOk = true
     }
-  } else if (catRes.kind === 'not_modified' && cached?.catalog !== undefined) {
+  } else if (catRes?.kind === 'not_modified' && cached?.catalog !== undefined) {
     catalogOk = true
   }
 
   const errors: string[] = []
   if (relRes.kind === 'error' && relRes.error) errors.push(`Release: ${relRes.error}`)
-  if (catRes.kind === 'error' && catRes.error) errors.push(`Catalog: ${catRes.error}`)
+  if (catRes?.kind === 'error' && catRes.error) errors.push(`Catalog: ${catRes.error}`)
 
   if (releaseOk || catalogOk) {
     await writeCache(deps.dataDir, {
       format: 1,
+      sourceHash,
       checkedAtMs: nowMs,
       ...(nextReleaseEtag ? { releaseEtag: nextReleaseEtag } : {}),
       release: nextRelease,
@@ -481,7 +490,7 @@ async function downloadBoundedBytes(
   try {
     res = await fetchImpl(url, {
       method: 'GET',
-      headers: { 'User-Agent': `dsh-jailbreak-workflow/${currentVer || '1.1.0'}` },
+      headers: { 'User-Agent': `dsh-jailbreak-workflow/${currentVer || '1.2.0'}` },
       signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (err) {
@@ -489,14 +498,14 @@ async function downloadBoundedBytes(
       ok: false,
       error: {
         code: 'io_error',
-        message: `下载官方工作流包失败：${err instanceof Error ? err.message : String(err)}`,
+        message: `下载工作流包失败：${err instanceof Error ? err.message : String(err)}`,
       },
     }
   }
   if (!res.ok) {
     return {
       ok: false,
-      error: { code: 'io_error', message: `下载官方工作流包失败：HTTP ${res.status}` },
+      error: { code: 'io_error', message: `下载工作流包失败：HTTP ${res.status}` },
     }
   }
   const lenHeader = res.headers.get('content-length')
@@ -542,7 +551,7 @@ export async function installCatalogPack(
       ok: false,
       error: {
         code: 'not_found',
-        message: `官方工作流目录中未找到「${targetName}」`,
+        message: `工作流目录中未找到「${targetName}」`,
       },
     }
   }
@@ -557,7 +566,7 @@ export async function installCatalogPack(
     }
   }
 
-  const currentVersion = deps.currentVersion ?? (pluginVersion() || '1.1.0')
+  const currentVersion = deps.currentVersion ?? (pluginVersion() || '1.2.0')
   const fetchImpl = deps.fetchImpl ?? fetch
   const downloaded = await downloadBoundedBytes(
     entry.downloadUrl,

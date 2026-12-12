@@ -117,6 +117,20 @@ function portable(mode: ExecutionMode, reuse: ReusePolicy): string[] {
 }
 
 describe('通用口径：导出成 skill 时不点名任何 DSH 工具、插件动作', () => {
+  it('步骤模型在插件里直接执行，导出时不携带本机绑定', () => {
+    const doc = sample('team', 'fresh')
+    for (const node of doc.nodes)
+      if (node.type === NODE_TYPE) node.data.modelRef = 'local-model-ref'
+    const facts = factsOf(doc)
+    const analysis = analyzeGraph(doc)
+    const direct = buildPlan(facts, analysis).plan
+    expect(direct).toContain(DSH_DIALECT.stepModels)
+    expect(direct).not.toContain(DSH_DIALECT.mode.team)
+    const skill = buildPlan(facts, analysis, { skill: SKILL }).plan
+    expect(skill).not.toContain('local-model-ref')
+    expect(skill).not.toContain('模型控制台')
+    expect(skill).toContain(PORTABLE_DIALECT.mode.team)
+  })
   for (const mode of MODES) {
     for (const reuse of REUSES) {
       it(`执行方式 ${mode} × 复用 ${reuse}`, () => {

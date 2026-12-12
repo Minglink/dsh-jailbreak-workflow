@@ -8,7 +8,10 @@
  * @module @minglink/dsh-jailbreak-workflow/shared/wire
  */
 
+export const WORKFLOW_ROW_ID = 'jailbreak-workflow'
+
 import type { MemoryEntry, MemoryVersionEntry } from './memoryLib.ts'
+import type { AccountBalance, LoginStatus, ModelCatalog, ModelTrace, SaveModel } from './models.ts'
 import type {
   PackApplyRequest,
   PackApplyResponse,
@@ -100,6 +103,16 @@ export const WORKFLOW_ENDPOINTS = [
   'run/delete',
   'run/storage',
   'run/start',
+  'models/list',
+  'models/save',
+  'models/delete',
+  'models/account',
+  'models/login',
+  'models/status',
+  'models/catalog',
+  'models/balance',
+  'models/trace',
+  'models/stop',
   'run/file',
   'run/lines',
   'run/image',
@@ -521,6 +534,22 @@ export interface WorkflowRpcMap {
   'run/save': { args: RunSaveRequest; result: RunSaveResponse }
   'run/delete': { args: RunDeleteRequest; result: { removed: true } }
   'run/storage': { args: RunStorageRequest; result: StorageStats }
+  'models/list': { args: Record<string, never>; result: ModelCatalog }
+  'models/save': { args: SaveModel; result: ModelCatalog }
+  'models/delete': { args: { id: string }; result: ModelCatalog }
+  'models/account': {
+    args: { id: string; action: 'rename' | 'logout' | 'delete'; name?: string }
+    result: ModelCatalog
+  }
+  'models/login': { args: { id?: string }; result: { attempt: string; url: string } }
+  'models/status': { args: { attempt: string; cancel?: boolean }; result: LoginStatus }
+  'models/catalog': { args: { id: string }; result: { models: { id: string; name: string }[] } }
+  'models/balance': { args: { id: string }; result: AccountBalance }
+  'models/trace': {
+    args: { id: string; index?: number; since?: number }
+    result: ModelTrace | null
+  }
+  'models/stop': { args: { id: string }; result: { stopped: boolean } }
   'run/start': { args: RunStartRequest; result: RunStartResponse }
   'run/file': { args: RunFileRequest; result: RunFileResponse }
   'run/lines': { args: RunLinesRequest; result: RunLinesResponse }
@@ -707,17 +736,21 @@ export interface RunDeleteRequest {
 
 /**
  * `run/start`：画布上的「执行」——用模板现在的样子建一个新实例，归到 `session`，
- * 回一句要发进那个会话的话（前端走会话输入框的标准发送流程发出去）。
+ * 有模型绑定时插件直接执行，否则回一句要发进会话的话。
  */
 export interface RunStartRequest {
+  /** 避免编辑期间其他窗口更改绑定后误发给宿主。 */
+  direct?: boolean
+  onlyStep?: string
   workflow: string
-  session: string
+  session?: string
   /** 那个会话的工作区（状态文件建在这里、计划的「本次执行」也用它）。 */
   cwd?: string
   /** 用户在「执行」前对输入节点的回答（输入 id → 回答）；没回答的用默认值。 */
   answers?: Record<string, InputAnswer>
 }
 export interface RunStartResponse {
+  direct?: true
   instance: InstanceSummary
   prompt: string
 }

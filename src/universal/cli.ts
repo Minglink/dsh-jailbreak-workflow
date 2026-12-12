@@ -12,19 +12,23 @@
  */
 
 import { existsSync } from 'node:fs'
-import { cp, mkdir, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { pluginVersion } from '../host/version.ts'
+import { usesStepModels } from '../shared/models.ts'
+import { startCanvasServer } from './canvasServer.ts'
 import { runStdioMcpServer } from './mcpServer.ts'
 import { createUniversalRuntime } from './runtime.ts'
 import { startStudioServer } from './studioServer.ts'
+import { desktopTrace } from './trace.ts'
 
 const RELEASE_TGZ_URL =
-  'https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz'
+  'https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz'
 const RELEASE_ZIP_URL =
-  'https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/dsh-jailbreak-workflow-local.zip'
+  'https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/dsh-jailbreak-workflow-local.zip'
 
 function parseArgs(argv: string[]): {
   command: string
@@ -77,25 +81,31 @@ Usage:
   dsh-workflow mcp [--data-dir <dir>] [--workspace <dir>] [--studio-port <port>]
       Start the standard stdio MCP Server (for Antigravity, Claude Code, Codex, Grok, Cursor).
 
+  dsh-workflow canvas [--port <port>] [--data-dir <dir>] [--workspace <dir>]
+      Open the shared product canvas and model console on this computer.
+
+  dsh-workflow run <workflow> [--answers <file.json>] [--goal <text>] [--data-dir <dir>]
+      Run a fully bound workflow in the foreground. Prints JSON with the final call.
+
+  dsh-workflow trace <instance> [--index <zero-based call number>] [--data-dir <dir>]
+      Print progress, usage and a call result as JSON. Does not start any calls.
+
   dsh-workflow studio [--port <port>] [--host <host>] [--data-dir <dir>]
       Start the standalone local Visual Workflow Studio (HTTP + SSE live canvas).
 
   dsh-workflow import <file.jbwf.zip> [--name <name>] [--merge] [--overwrite-skills]
       Import a .jbwf.zip (or legacy .wflite.zip) workflow pack and install bundled Skills into ~/.agents/skills.
 
-  dsh-workflow seed [--force]
-      Seed built-in starter workflow(s) (破甲制作 v4) into the shared workflow store.
-
   dsh-workflow check-updates [--force] [--json]
-      Check for new plugin releases and official workflow pack updates (dsh-workflows catalog.json).
+      Check for new plugin releases and updates from a configured workflow catalog.
 
   dsh-workflow update [<name> | --all] [--overwrite-skills]
-      Download, SHA-256 verify, and non-destructively install or update official workflow pack(s).
+      Download, SHA-256 verify, and non-destructively install or update configured workflow pack(s).
 
   dsh-workflow sync-skills [--skills-dir <dir>]
       Install built-in workflow-authoring, workflow-run-state, and workflow-board Skills.
 
-  dsh-workflow setup <antigravity|claude|codex|grok|dsh|all> [--install] [--dest <dir>]
+  dsh-workflow setup <mcp|antigravity|claude|claude-desktop|codex|grok|cursor|windsurf|cline|opencode|dsh|all> [--install] [--dest <dir>]
       Show (or install with --install for antigravity) host integration configuration.
 `)
 }
@@ -117,13 +127,13 @@ async function handleSetup(
       await mkdir(dirname(destPlugin), { recursive: true })
       await cp(srcPlugin, destPlugin, { recursive: true, force: true })
 
-      // Copy standalone runtime bundles + presets into destPlugin/runtime so both
+      // Copy standalone runtime bundles into destPlugin/runtime so both
       // Antigravity Sidecar and MCP server run permanently offline with zero node_modules.
       const runtimeDir = join(destPlugin, 'runtime')
       await mkdir(runtimeDir, { recursive: true })
       const srcUniversal = join(pkgRoot, 'lib', 'universal.mjs')
       const srcCli = join(pkgRoot, 'lib', 'cli.mjs')
-      const srcPresets = join(pkgRoot, 'presets')
+      await cp(join(pkgRoot, 'lib', 'canvas.js'), join(runtimeDir, 'canvas.js'), { force: true })
       const destUniversal = join(runtimeDir, 'universal.mjs')
       const destCli = join(runtimeDir, 'cli.mjs')
       if (existsSync(srcUniversal)) {
@@ -132,15 +142,12 @@ async function handleSetup(
       if (existsSync(srcCli)) {
         await cp(srcCli, destCli, { force: true })
       }
-      if (existsSync(srcPresets)) {
-        await cp(srcPresets, join(runtimeDir, 'presets'), { recursive: true, force: true })
-      }
       await writeFile(
         join(runtimeDir, 'package.json'),
         `${JSON.stringify(
           {
             name: '@minglink/dsh-jailbreak-workflow',
-            version: pluginVersion() || '1.1.0',
+            version: pluginVersion() || '1.2.0',
             type: 'module',
           },
           null,
@@ -210,7 +217,9 @@ Or add to ~/.codex/config.toml:
 `)
   }
 
-  if (t === 'grok' || t === 'mcp' || t === 'all') {
+  if (
+    ['grok', 'mcp', 'cursor', 'windsurf', 'cline', 'opencode', 'claude-desktop', 'all'].includes(t)
+  ) {
     console.log(`=== Grok CLI / Cursor / Windsurf / Generic MCP ===
 Add to your MCP client config JSON:
 {
@@ -257,7 +266,7 @@ async function main(): Promise<void> {
 
   switch (command) {
     case 'mcp': {
-      await runtime.seedBundledPresets().catch(() => {})
+      await runtime.ensureReady()
       const studioPort = numberFlag(flags, 'studio-port')
       await runStdioMcpServer(runtime, {
         ...(studioPort !== undefined ? { studioPort } : {}),
@@ -266,8 +275,70 @@ async function main(): Promise<void> {
       return
     }
 
+    case 'run':
+    case 'trace': {
+      await runtime.ensureReady()
+      const models = runtime.runs.models
+      if (!models) throw new Error('Model executor unavailable.')
+      let instance = positionals[0]
+      if (!instance)
+        throw new Error(command === 'run' ? 'Missing workflow name.' : 'Missing instance ID.')
+      const index = numberFlag(flags, 'index')
+      if (flags.index !== undefined && (command !== 'trace' || index === undefined))
+        throw new Error('Use trace --index <non-negative integer>.')
+      if (command === 'run') {
+        const workflow = instance
+        const loaded = await runtime.repository.load(workflow)
+        if (!loaded.loadable || !loaded.document) throw new Error('Workflow not found or invalid.')
+        if (!usesStepModels(loaded.document))
+          throw new Error('Bind a model to each step in the canvas before running.')
+        const file = stringFlag(flags, 'answers')
+        if (flags.answers !== undefined && !file) throw new Error('Missing answers file.')
+        const answers = file ? JSON.parse(await readFile(resolve(file), 'utf8')) : {}
+        const started = await runtime.runs.start({
+          workflow,
+          document: loaded.document,
+          problems: loaded.problems,
+          answers,
+          goal: stringFlag(flags, 'goal'),
+          session: { id: runtime.sessionId, cwd: runtime.workspaceDir },
+        })
+        if (!started.ok) throw new Error(started.error.message)
+        const id = started.result.instance.id
+        instance = id
+        console.error(`Instance: ${id}`)
+        const cancel = () => models.stop(id)
+        process.once('SIGINT', cancel)
+        process.once('SIGTERM', cancel)
+        try {
+          while (models.running(id)) await delay(120)
+        } finally {
+          process.off('SIGINT', cancel)
+          process.off('SIGTERM', cancel)
+        }
+      }
+      const trace = await models.trace(instance, index)
+      if (!trace || (index !== undefined && index !== trace.index))
+        throw new Error('Run or call not found.')
+      console.log(JSON.stringify(desktopTrace(instance, trace)))
+      if (command === 'run' && trace.status !== 'done') process.exitCode = 1
+      return
+    }
+
+    case 'canvas': {
+      const server = await startCanvasServer(runtime, numberFlag(flags, 'port') ?? 0)
+      console.log(`Workflow canvas: ${server.url}`)
+      const close = () => {
+        runtime.runs.models?.dispose()
+        void server.close()
+      }
+      process.once('SIGINT', close)
+      process.once('SIGTERM', close)
+      return
+    }
+
     case 'studio': {
-      await runtime.seedBundledPresets().catch(() => {})
+      await runtime.ensureReady()
       const port = numberFlag(flags, 'port') ?? 4318
       const host = stringFlag(flags, 'host') ?? '127.0.0.1'
       const server = await startStudioServer(runtime, { port, host })
@@ -285,7 +356,7 @@ async function main(): Promise<void> {
             )
           } else if (u.updatablePackCount > 0) {
             console.error(
-              `[update] ${u.updatablePackCount} official workflow pack(s) can be updated. Run: dsh-workflow update --all`,
+              `[update] ${u.updatablePackCount} configured workflow pack(s) can be updated. Run: dsh-workflow update --all`,
             )
           }
         })
@@ -334,7 +405,7 @@ async function main(): Promise<void> {
         const status = await runtime.checkUpdates({ force: flags.force === true })
         const updatable = status.packs.filter((p) => p.status === 'update_available')
         if (updatable.length === 0) {
-          console.log('✅ All installed official workflow packs are already up to date.')
+          console.log('✅ All installed configured workflow packs are already up to date.')
           return
         }
         let failures = 0
@@ -393,12 +464,7 @@ async function main(): Promise<void> {
     }
 
     case 'seed': {
-      const res = await runtime.seedBundledPresets({ force: flags.force === true })
-      if (res.seeded.length > 0) {
-        console.log(`✅ Seeded starter workflow(s): ${res.seeded.join(', ')}`)
-      } else {
-        console.log(`ℹ️ Starter workflow(s) already present or seeded (${res.skipped.join(', ')})`)
-      }
+      console.log('No workflows are bundled. Create a workflow or import a local pack.')
       return
     }
 

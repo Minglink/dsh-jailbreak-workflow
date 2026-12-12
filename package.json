@@ -1,7 +1,7 @@
 {
   "name": "@minglink/dsh-jailbreak-workflow",
-  "version": "1.1.0",
-  "description": "High-scale visual soft-workflow engine for DeepSeek Harness, Antigravity, Claude Code, Codex, and MCP hosts: one workflow = one JSON (React Flow native) with prompts inline, compiled into a dispatch plan with optional YAML run state.",
+  "version": "1.2.0",
+  "description": "Visual workflows for DeepSeek Harness and desktop MCP agents with per-step models, direct Chat and Responses calls, run history, and host-executed plans for unbound workflows.",
   "type": "module",
   "license": "MIT",
   "author": "Minglink",
@@ -30,12 +30,7 @@
     "workflow",
     "react-flow",
     "soft-orchestration",
-    "ai-safety",
-    "llm-security",
-    "red-teaming",
-    "arxiv-research",
-    "mcp-security",
-    "openorigin"
+    "ai-safety"
   ],
   "engines": {
     "node": ">=22",
@@ -91,13 +86,13 @@
     "cordis.patch.yml",
     "lib/cli.mjs",
     "lib/client.js",
+    "lib/canvas.js",
     "lib/index.mjs",
     "lib/universal.mjs",
     "lib/types/**/*.d.ts",
     "llms.txt",
     "locale/*.json",
     "plugins/**/*",
-    "presets/**/*",
     "THIRD_PARTY_NOTICES.md"
   ],
   "dsh": {
@@ -152,6 +147,7 @@
     "@xyflow/react": "^12.3.5",
     "elkjs": "^0.9.3",
     "fflate": "^0.8.3",
+    "jose": "^6.3.1",
     "markdown-it": "^15.0.2",
     "markdown-it-cjk-friendly": "^3.0.0",
     "pathe": "^2.0.3",

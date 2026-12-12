@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRepository, reportProblems } from '../../src/host/store/repository.ts'
 import { checkUpdates, installCatalogPack } from '../../src/host/update/checker.ts'
+import { PACK_FORMAT, PACK_KIND } from '../../src/shared/pack.ts'
 import type { WorkflowDocument } from '../../src/shared/types.ts'
 import { compareSemver, isNewerVersion, parseSemver } from '../../src/shared/update.ts'
 import { validateDocument } from '../../src/shared/validate.ts'
@@ -41,7 +43,7 @@ describe('shared/update semver', () => {
 
 describe('host/update checker & verified pack sync', () => {
   const releaseUrl = 'https://api.github.com/repos/Minglink/dsh-jailbreak-workflow/releases/latest'
-  const catalogUrl = 'https://raw.githubusercontent.com/Minglink/dsh-workflows/master/catalog.json'
+  const catalogUrl = 'https://catalog.example.org/catalog.json'
 
   function makeRepo(dataDir: string) {
     const validate = (doc: WorkflowDocument, wf: string) =>
@@ -100,16 +102,15 @@ describe('host/update checker & verified pack sync', () => {
             format: 1,
             workflows: [
               {
-                name: '破甲制作',
+                name: 'reading-notes',
                 version: 4,
-                nodeCount: 28,
-                edgeCount: 77,
-                stepCount: 10,
-                skills: ['jailbreak-research'],
+                nodeCount: 1,
+                edgeCount: 0,
+                stepCount: 1,
+                skills: [],
                 note: 'v4',
-                file: 'workflows/破甲制作.jbwf.zip',
-                downloadUrl:
-                  'https://github.com/Minglink/dsh-workflows/raw/master/workflows/%E7%A0%B4%E7%94%B2%E5%88%B6%E4%BD%9C.jbwf.zip',
+                file: 'workflows/reading-notes.jbwf.zip',
+                downloadUrl: 'https://github.com/example/catalog/raw/main/reading-notes.jbwf.zip',
                 sha256: 'a'.repeat(64),
                 bytes: 1000,
                 updatedAt: '2026-12-09T00:00:00Z',
@@ -126,6 +127,7 @@ describe('host/update checker & verified pack sync', () => {
       dataDir,
       repository,
       currentVersion: '1.1.0',
+      catalogUrl,
       fetchImpl: mockFetch,
       now: () => nowMs,
       ttlMs: 60_000,
@@ -144,6 +146,7 @@ describe('host/update checker & verified pack sync', () => {
       dataDir,
       repository,
       currentVersion: '1.1.0',
+      catalogUrl,
       fetchImpl: mockFetch,
       now: () => nowMs,
       ttlMs: 60_000,
@@ -158,6 +161,7 @@ describe('host/update checker & verified pack sync', () => {
       dataDir,
       repository,
       currentVersion: '1.1.0',
+      catalogUrl,
       fetchImpl: mockFetch,
       now: () => nowMs,
       ttlMs: 60_000,
@@ -168,6 +172,29 @@ describe('host/update checker & verified pack sync', () => {
     expect(seenHeaders).toHaveLength(4)
     expect(seenHeaders[2]?.etag).toBe('"rel-v120"')
     expect(seenHeaders[3]?.etag).toBe('"cat-1"')
+  })
+
+  it('only checks the plugin by default and ignores old catalogs, including cached entries', async () => {
+    const dataDir = await makeTempDir('wf-update-empty-')
+    const { repository } = makeRepo(dataDir)
+    await repository.ensureLayout()
+    await writeFile(
+      join(dataDir, '.update-cache.json'),
+      JSON.stringify({
+        format: 1,
+        checkedAtMs: Date.now(),
+        catalog: [{ name: 'previous-catalog', version: 1 }],
+      }),
+    )
+    const urls: string[] = []
+    const fetchImpl: typeof fetch = async (input) => {
+      urls.push(String(input))
+      return Response.json({ tag_name: 'v1.2.0', assets: [] })
+    }
+    const result = await checkUpdates({ dataDir, repository, fetchImpl })
+    expect(urls).toEqual([releaseUrl])
+    expect(result.packs).toEqual([])
+    expect(result.status).toBe('ok')
   })
 
   it('degrades cleanly when offline or disabled', async () => {
@@ -202,10 +229,46 @@ describe('host/update checker & verified pack sync', () => {
     const { repository, validate } = makeRepo(dataDir)
     await repository.ensureLayout()
 
-    const presetBytes = await readFile(new URL('../../presets/破甲制作.jbwf.zip', import.meta.url))
+    // Generate independent revisions in memory. Nothing ships with the plugin.
+    const versions = [1, 2, 3, 4].map((n) => ({ n, createdAt: n, note: String(n), nodeCount: 1 }))
+    const files: Record<string, Uint8Array> = {}
+    files['manifest.json'] = strToU8(
+      JSON.stringify({
+        format: PACK_FORMAT,
+        kind: PACK_KIND,
+        plugin: '1.2.0',
+        exportedAt: '',
+        workflow: { name: 'reading-notes' },
+        current: 4,
+        versions,
+        assets: [],
+        skills: [],
+        external: [],
+      }),
+    )
+    for (const version of versions) {
+      files[`versions/${version.n}.json`] = strToU8(
+        JSON.stringify({
+          format: 1,
+          ...version,
+          document: {
+            nodes: [
+              {
+                id: 'notes',
+                type: 'wfNode',
+                position: { x: 0, y: 0 },
+                data: { label: 'Notes', prompt: `Summarize chapter ${version.n}` },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+        }),
+      )
+    }
+    const presetBytes = Buffer.from(zipSync(files))
     const presetSha = createHash('sha256').update(presetBytes).digest('hex')
-    const packUrl =
-      'https://github.com/Minglink/dsh-workflows/raw/master/workflows/%E7%A0%B4%E7%94%B2%E5%88%B6%E4%BD%9C.jbwf.zip'
+    const packUrl = 'https://github.com/example/catalog/raw/main/reading-notes.jbwf.zip'
 
     const makeFetch = (opts: { sha: string; url: string }): typeof fetch => {
       return async (input) => {
@@ -219,14 +282,14 @@ describe('host/update checker & verified pack sync', () => {
               format: 1,
               workflows: [
                 {
-                  name: '破甲制作',
+                  name: 'reading-notes',
                   version: 4,
-                  nodeCount: 28,
-                  edgeCount: 77,
-                  stepCount: 10,
-                  skills: ['jailbreak-research'],
+                  nodeCount: 1,
+                  edgeCount: 0,
+                  stepCount: 1,
+                  skills: [],
                   note: 'v4',
-                  file: 'workflows/破甲制作.jbwf.zip',
+                  file: 'workflows/reading-notes.jbwf.zip',
                   downloadUrl: opts.url,
                   sha256: opts.sha,
                   bytes: presetBytes.length,
@@ -258,11 +321,12 @@ describe('host/update checker & verified pack sync', () => {
         dataDir,
         repository,
         packDeps,
+        catalogUrl,
         currentVersion: '1.1.0',
         fetchImpl: makeFetch({ sha: presetSha, url: 'https://evil.example.com/fake.jbwf.zip' }),
         ttlMs: 0,
       },
-      { name: '破甲制作' },
+      { name: 'reading-notes' },
     )
     expect(badHost.ok).toBe(false)
     if (!badHost.ok) expect(badHost.error.message).toContain('非受信任来源')
@@ -273,11 +337,12 @@ describe('host/update checker & verified pack sync', () => {
         dataDir,
         repository,
         packDeps,
+        catalogUrl,
         currentVersion: '1.1.0',
         fetchImpl: makeFetch({ sha: 'f'.repeat(64), url: packUrl }),
         ttlMs: 0,
       },
-      { name: '破甲制作' },
+      { name: 'reading-notes' },
     )
     expect(badSha.ok).toBe(false)
     if (!badSha.ok) expect(badSha.error.message).toContain('SHA-256 校验失败')
@@ -289,11 +354,12 @@ describe('host/update checker & verified pack sync', () => {
         dataDir,
         repository,
         packDeps,
+        catalogUrl,
         currentVersion: '1.1.0',
         fetchImpl: validFetch,
         ttlMs: 0,
       },
-      { name: '破甲制作' },
+      { name: 'reading-notes' },
     )
     expect(installed.ok).toBe(true)
     if (installed.ok) {
@@ -306,6 +372,7 @@ describe('host/update checker & verified pack sync', () => {
       dataDir,
       repository,
       currentVersion: '1.1.0',
+      catalogUrl,
       fetchImpl: validFetch,
     })
     expect(after.packs[0]?.status).toBe('up_to_date')
@@ -317,10 +384,11 @@ describe('host/update checker & verified pack sync', () => {
         dataDir,
         repository,
         packDeps,
+        catalogUrl,
         currentVersion: '1.1.0',
         fetchImpl: validFetch,
       },
-      { name: '破甲制作' },
+      { name: 'reading-notes' },
     )
     expect(merged.ok).toBe(true)
     if (merged.ok) expect(merged.result.mode).toBe('merge')

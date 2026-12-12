@@ -23,9 +23,11 @@ import {
 } from '../host/tool/handler.ts'
 import { pluginVersion } from '../host/version.ts'
 import { TOOL_NAME } from '../shared/types.ts'
+import { startCanvasServer } from './canvasServer.ts'
 import type { UniversalRuntime } from './runtime.ts'
 import { renderStudioHtml } from './studioHtml.ts'
 import { type RunningStudioServer, startStudioServer } from './studioServer.ts'
+import { desktopTrace } from './trace.ts'
 
 export const MCP_APP_RESOURCE_URI = 'ui://dsh-workflow/studio.html'
 export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app'
@@ -103,6 +105,7 @@ export function createUniversalMcpHandler(
   options: McpServerOptions = {},
 ): UniversalMcpHandler {
   let studio: RunningStudioServer | null = null
+  let canvas: ReturnType<typeof startCanvasServer> | undefined
 
   async function ensureStudio(): Promise<RunningStudioServer | null> {
     if (options.disableLocalHttp) return null
@@ -121,10 +124,33 @@ export function createUniversalMcpHandler(
       inputSchema: workflowToolInputSchema(),
     },
     {
+      name: 'workflow_canvas',
+      title: 'Workflow canvas',
+      description:
+        'Open the local product canvas with per-step models, accounts, run progress and call history. Show the returned URL to the user. Configure credentials only in the canvas.',
+      inputSchema: {
+        type: 'object',
+        properties: { workflow: { type: 'string' } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: 'workflow_trace',
+      title: 'Workflow progress and results',
+      description:
+        'Inspect a direct model run by instance ID. Returns progress, usage, current step and result. Pass a zero-based call index for history. Does not start or repeat a run.',
+      inputSchema: {
+        type: 'object',
+        properties: { instance: { type: 'string' }, index: { type: 'integer', minimum: 0 } },
+        required: ['instance'],
+        additionalProperties: false,
+      },
+    },
+    {
       name: 'workflow_studio',
       title: 'Workflow Studio',
       description:
-        'Open the interactive visual Workflow Studio (renders natively in Antigravity Side Pane / Sidebar, and starts a live local Web Studio URL for Claude Code, OpenAI Codex, Grok, and browsers). Pass an optional workflow name to focus on.',
+        'Legacy Studio preview. For real step model setup, execution and progress, use workflow_canvas. This preview renders natively in Antigravity Side Pane / Sidebar, and starts a live local Web Studio URL for Claude Code, OpenAI Codex, Grok, and browsers. Pass an optional workflow name to focus on.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -223,9 +249,9 @@ export function createUniversalMcpHandler(
     },
     {
       name: 'workflow_check_updates',
-      title: 'Check Plugin & Official Workflow Pack Updates',
+      title: 'Check Plugin & Workflow Catalog Updates',
       description:
-        'Check GitHub Releases for a newer plugin version and compare all official workflow packs in `Minglink/dsh-workflows` (`catalog.json`) against local versions. Optionally pass `installPack` or `installAll: true` to download, SHA-256 verify, and non-destructively merge/install official packs.',
+        'Check GitHub Releases for a newer plugin version and compare a configured workflow catalog against local versions. Optionally pass `installPack` or `installAll: true` to download, SHA-256 verify, and non-destructively merge/install configured packs.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -236,12 +262,12 @@ export function createUniversalMcpHandler(
           installPack: {
             type: 'string',
             description:
-              'Optional official pack name from catalog.json to download, SHA-256 verify, and install/update.',
+              'Optional configured pack name from catalog.json to download, SHA-256 verify, and install/update.',
           },
           installAll: {
             type: 'boolean',
             description:
-              'When true, download and non-destructively update all installed official packs that have newer versions.',
+              'When true, download and non-destructively update all installed configured packs that have newer versions.',
           },
           overwriteSkills: {
             type: 'boolean',
@@ -282,6 +308,42 @@ export function createUniversalMcpHandler(
       }
     }
 
+    if (name === 'workflow_canvas') {
+      if (options.disableLocalHttp)
+        return { isError: true, content: [{ type: 'text', text: 'Local HTTP is disabled.' }] }
+      canvas ??= startCanvasServer(runtime).catch((error) => {
+        canvas = undefined
+        throw error
+      })
+      const url = new URL((await canvas).url)
+      if (typeof args.workflow === 'string' && args.workflow)
+        url.searchParams.set('workflow', args.workflow)
+      return { content: [{ type: 'text', text: url.href }], structuredContent: { url: url.href } }
+    }
+    if (name === 'workflow_trace') {
+      const trace =
+        typeof args.instance === 'string'
+          ? await runtime.runs.models?.trace(
+              args.instance,
+              typeof args.index === 'number' ? args.index : undefined,
+            )
+          : null
+      if (!trace || (args.index !== undefined && args.index !== trace.index))
+        return { isError: true, content: [{ type: 'text', text: 'Run or call not found.' }] }
+      const result = desktopTrace(String(args.instance), trace)
+      const text = JSON.stringify(result)
+      if (Buffer.byteLength(text) > runtime.maxResultBytes)
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'Result exceeds the response limit. Open workflow_canvas to view the full call.',
+            },
+          ],
+        }
+      return { content: [{ type: 'text', text }], structuredContent: result }
+    }
     if (name === 'workflow_studio') {
       const targetWf =
         typeof args.workflow === 'string' && args.workflow.trim() !== ''
@@ -430,7 +492,7 @@ export function createUniversalMcpHandler(
           content: [
             {
               type: 'text',
-              text: `${res.result.mode === 'merge' ? 'Updated' : 'Installed'} official workflow pack "${res.result.name}" to v${res.result.version} (SHA-256 verified: ${res.result.sha256.slice(0, 12)}...).`,
+              text: `${res.result.mode === 'merge' ? 'Updated' : 'Installed'} configured workflow pack "${res.result.name}" to v${res.result.version} (SHA-256 verified: ${res.result.sha256.slice(0, 12)}...).`,
             },
           ],
           structuredContent: res.result,
@@ -457,8 +519,8 @@ export function createUniversalMcpHandler(
               type: 'text',
               text:
                 targets.length === 0
-                  ? 'All installed official workflow packs are already up to date.'
-                  : `Updated ${applied.length}/${targets.length} official workflow pack(s).${failed.length > 0 ? ` Failed: ${failed.map((f) => `${f.name} (${f.error.message})`).join(', ')}` : ''}`,
+                  ? 'All installed configured workflow packs are already up to date.'
+                  : `Updated ${applied.length}/${targets.length} configured workflow pack(s).${failed.length > 0 ? ` Failed: ${failed.map((f) => `${f.name} (${f.error.message})`).join(', ')}` : ''}`,
             },
           ],
           structuredContent: { applied, failed, status: refreshed },
@@ -553,7 +615,7 @@ export function createUniversalMcpHandler(
               ...item,
               edgeCount: item.edgeCount ?? 0,
             }))
-            const pref = workflows.find((w) => w.name === '破甲制作') ?? workflows[0]
+            const pref = workflows[0]
             const loaded = pref ? await runtime.repository.load(pref.name) : null
             const html = renderStudioHtml({
               mode: 'mcp-app',
@@ -608,6 +670,11 @@ export function createUniversalMcpHandler(
     },
 
     async dispose(): Promise<void> {
+      runtime.runs.models?.dispose()
+      if (canvas) {
+        await (await canvas).close()
+        canvas = undefined
+      }
       if (studio !== null) {
         await studio.close()
         studio = null

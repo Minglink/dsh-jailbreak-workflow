@@ -28,11 +28,11 @@ echo "$env:DSH_PROFILE_DIR"   # 该 profile 的目录，插件装到这里
 ### A. 从 GitHub Release 装（推荐，不需要 npm 账号）
 
 ```bash
-dsh plugin --profile "$env:DSH_PROFILE" add https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz
+dsh plugin --profile "$env:DSH_PROFILE" add https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz
 dsh web
 ```
 
-版本按 URL 里的 tag 固定（`v1.1.0`）。升版本时把 URL 换成新的 tag 即可；
+版本按 URL 里的 tag 固定（`v1.2.0`）。升版本时把 URL 换成新的 tag 即可；
 查历史版本：[Releases](https://github.com/Minglink/dsh-jailbreak-workflow/releases)。
 
 ### B. 从 npm 装（尚未发布）
@@ -54,7 +54,7 @@ dsh plugin --profile "$env:DSH_PROFILE" add @minglink/dsh-jailbreak-workflow   #
 
 ### A. 本地目录（推荐，最稳）
 
-1. 下载打包好的压缩包：[`dsh-jailbreak-workflow-local.zip`](https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/dsh-jailbreak-workflow-local.zip)
+1. 下载打包好的压缩包：[`dsh-jailbreak-workflow-local.zip`](https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/dsh-jailbreak-workflow-local.zip)
 2. 解压，得到一个名为 **`package`** 的文件夹，里面有 `package.json`。
 3. 侧边栏「**插件**」→「**添加插件**」→「**安装第三方插件**」→ 选择**这个 `package` 文件夹**。
 4. **重启** DeepSeek Harness。
@@ -121,9 +121,9 @@ dsh plugin --profile "$env:DSH_PROFILE" remove @minglink/dsh-jailbreak-workflow
 Antigravity / Claude Code / Codex / Grok 用 MCP 形态接，不需要安装插件：
 
 ```bash
-npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz mcp
+npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz mcp
 ```
 
-各宿主的具体注册写法跑 `npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz setup all` 看。
+各宿主的具体注册写法跑 `npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz setup all` 看。
 
 下一步：[创建第一个工作流](/dsh-jailbreak-workflow/start/first-workflow/)。

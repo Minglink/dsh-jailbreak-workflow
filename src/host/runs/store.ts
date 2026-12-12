@@ -2,7 +2,7 @@
  * dsh-jailbreak-workflow — 工作流实例：落盘位置与实例索引。
  *
  * 落盘位置：
- * - `<dataDir>/instances.json`：实例索引，全局一份，**只有插件写**（进程内写锁 + 原子写）；
+ * - `<dataDir>/instances.json`：实例索引，全局一份，**只有插件写**（跨进程写锁 + 原子写）；
  * - `<dataDir>/runs/<实例 id>/graph.json`：建实例那一刻的图快照，建立后只读；
  * - **实例目录** `<工作区>/.jailbreak-workflow/runs/<实例 id>/`（拿不到工作区时退到 `<dataDir>/runs/<实例 id>/`）：
  *   `state.yaml` 状态（插件写：模型经 `state` 动作、用户经画布）、`tasks/` 各步骤的任务描述、
@@ -14,12 +14,13 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { InstanceRecord } from '../../shared/runState.ts'
 import { EXECUTION_MODES } from '../../shared/types.ts'
 import { ensureDir, readFileText, renamePath, writeFileAtomic } from '../store/atomic.ts'
 import { isStatStable, sha256Text } from '../store/concurrency.ts'
+import { acquireLock } from '../store/ownership.ts'
 
 export const INSTANCES_FILE = 'instances.json'
 export const RUNS_DIR = 'runs'
@@ -69,6 +70,21 @@ export function newInstanceId(date: Date = new Date()): string {
   const day = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`
   const time = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
   return `${day}-${time}-${randomBytes(2).toString('hex')}`
+}
+
+/** 由文件系统独占新目录，同一秒内多个客户端碰巧生成相同 id 时重新抽取。 */
+export async function reserveInstance(dataDir: string): Promise<string> {
+  await ensureDir(join(dataDir, RUNS_DIR))
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const id = newInstanceId()
+    try {
+      await mkdir(runDir(dataDir, id), { mode: 0o700 })
+      return id
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    }
+  }
+  throw new Error('暂时无法分配新的工作流实例。')
 }
 
 /** 实例 id 的形状（RPC / 工具入参先过这一道，再拿去拼路径）。 */
@@ -168,7 +184,7 @@ interface CachedIndex {
 }
 
 /**
- * 实例索引的读写。写一律走 {@link update}：进程内串行（读 → 改 → 原子写），
+ * 实例索引的读写。写一律走 {@link update}：进程内排队、跨进程互斥（读 → 改 → 原子写），
  * 不会有两次修改互相覆盖。
  */
 export class InstanceStore {
@@ -236,27 +252,33 @@ export class InstanceStore {
   update<T>(change: (index: InstanceIndex) => T | Promise<T>): Promise<T> {
     const run = this.chain.then(async () => {
       const file = this.file
-      const index = await this.read()
-      const before = `${JSON.stringify(index, null, 2)}\n`
-      const result = await change(index)
-      const after = `${JSON.stringify(index, null, 2)}\n`
-      if (after !== before) {
-        await writeFileAtomic(file, after)
-        const info = await stat(file).catch(() => null)
-        const stored = cloneIndex(index)
-        this.cache =
-          info === null
-            ? null
-            : {
-                file,
-                mtimeMs: info.mtimeMs,
-                size: info.size,
-                hash: sha256Text(after),
-                index: stored,
-                byId: indexMap(stored),
-              }
+      await ensureDir(dirname(file))
+      const release = await acquireLock(dirname(file), 'instances')
+      try {
+        const index = await this.read()
+        const before = `${JSON.stringify(index, null, 2)}\n`
+        const result = await change(index)
+        const after = `${JSON.stringify(index, null, 2)}\n`
+        if (after !== before) {
+          await writeFileAtomic(file, after)
+          const info = await stat(file).catch(() => null)
+          const stored = cloneIndex(index)
+          this.cache =
+            info === null
+              ? null
+              : {
+                  file,
+                  mtimeMs: info.mtimeMs,
+                  size: info.size,
+                  hash: sha256Text(after),
+                  index: stored,
+                  byId: indexMap(stored),
+                }
+        }
+        return result
+      } finally {
+        await release()
       }
-      return result
     })
     this.chain = run.catch(() => {})
     return run

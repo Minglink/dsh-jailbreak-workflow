@@ -89,6 +89,8 @@ describe('universal multi-host runtime, MCP server & Studio', () => {
       []
     expect(tools.map((t) => t.name)).toEqual([
       'jailbreak_workflow',
+      'workflow_canvas',
+      'workflow_trace',
       'workflow_studio',
       'workflow_import_pack',
       'workflow_export_skill',
@@ -122,6 +124,54 @@ describe('universal multi-host runtime, MCP server & Studio', () => {
       openStudio?.result as { structuredContent?: { studioUrl: string | null } } | undefined
     )?.structuredContent
     expect(structured?.studioUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+/)
+  })
+
+  it('isolates desktop sessions and serves the product canvas only to its own origin', async () => {
+    const env = await makeTmpEnv()
+    const runtime = createUniversalRuntime(env)
+    const peer = createUniversalRuntime(env)
+    expect(runtime.sessionId).not.toBe(peer.sessionId)
+    const mcp = createUniversalMcpHandler(runtime)
+    const offline = createUniversalMcpHandler(peer, { disableLocalHttp: true })
+    cleanups.push(
+      () => mcp.dispose(),
+      () => offline.dispose(),
+    )
+    const request = {
+      jsonrpc: '2.0' as const,
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'workflow_canvas', arguments: { workflow: '文案校对' } },
+    }
+    expect((await offline.handleRequest(request))?.result).toMatchObject({ isError: true })
+    const response = (await mcp.handleRequest(request))?.result as {
+      structuredContent: { url: string }
+    }
+    const url = new URL(response.structuredContent.url)
+    expect(url.hostname).toBe('127.0.0.1')
+    expect(url.searchParams.get('workflow')).toBe('文案校对')
+    expect(await (await fetch(url)).text()).toContain('/canvas.js')
+    const post = (origin: string, headers: Record<string, string>) =>
+      fetch(new URL('/canvas-api', url), {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ endpoint: 'models/list', args: {} }),
+      })
+    const canvasHeaders = { 'X-Workflow-Canvas': '1' }
+    expect((await post('https://example.com', canvasHeaders)).status).toBe(403)
+    expect((await post(url.origin, {})).status).toBe(403)
+    expect(await (await post(url.origin, canvasHeaders)).json()).toEqual({
+      ok: true,
+      value: { profiles: [], accounts: [] },
+    })
+    expect(
+      (
+        await mcp.handleRequest({
+          ...request,
+          params: { name: 'workflow_trace', arguments: { instance: '20261212-120000-0000' } },
+        })
+      )?.result,
+    ).toMatchObject({ isError: true })
   })
 
   it('serves live HTTP Studio UI and REST API endpoints', async () => {
@@ -166,29 +216,19 @@ describe('universal multi-host runtime, MCP server & Studio', () => {
     expect(movedNode?.position).toEqual({ x: 320, y: 180 })
   })
 
-  it('auto-seeds bundled 破甲制作 starter workflow once and respects user deletion', async () => {
+  it('starts empty and preserves user workflows without installing any presets or skills', async () => {
     const env = await makeTmpEnv()
     const runtime = createUniversalRuntime(env)
-
-    const first = await runtime.seedBundledPresets()
-    expect(first.seeded).toEqual(['破甲制作'])
-    expect(existsSync(join(env.skillsRoot, 'jailbreak-research', 'SKILL.md'))).toBe(true)
-
-    const loaded = await runtime.repository.load('破甲制作')
-    expect(loaded.exists).toBe(true)
-    expect(loaded.document?.nodes.length).toBeGreaterThanOrEqual(20)
-
-    // Second run is a no-op
-    const second = await runtime.seedBundledPresets()
-    expect(second.seeded).toEqual([])
-    expect(second.skipped).toContain('破甲制作')
-
-    // If user deletes it, it does not resurrect unless force=true
-    await runtime.callTool({ action: 'delete_workflow', workflow: '破甲制作' })
-    const afterDelete = await runtime.seedBundledPresets()
-    expect(afterDelete.seeded).toEqual([])
-
-    const forced = await runtime.seedBundledPresets({ force: true })
-    expect(forced.seeded).toEqual(['破甲制作'])
+    await runtime.ensureReady()
+    expect((await runtime.repository.list()).workflows).toEqual([])
+    expect(await runtime.seedBundledPresets({ force: true })).toEqual({ seeded: [], skipped: [] })
+    expect(existsSync(join(env.dataDir, '.seeded-presets.json'))).toBe(false)
+    expect(existsSync(env.skillsRoot)).toBe(false)
+    await runtime.callTool({ action: 'create', workflow: 'my-flow' })
+    const reopened = createUniversalRuntime(env)
+    await reopened.ensureReady()
+    await reopened.seedBundledPresets()
+    expect((await reopened.repository.list()).workflows.map((w) => w.name)).toEqual(['my-flow'])
+    expect(existsSync(env.skillsRoot)).toBe(false)
   })
 })

@@ -1,72 +1,20 @@
-# dsh-jailbreak-workflow (`jailbreak-workflow`)
+# dsh-jailbreak-workflow v1.2.0
 
-> Universal visual soft-workflow infrastructure (`@minglink/dsh-jailbreak-workflow`) for multi-architecture LLM red-teaming, AI safety evaluation, and general agent orchestration. Works natively across **DeepSeek Harness**, **Google Antigravity** (Sidecar + SEP-1865 MCP App), **Claude Code**, **OpenAI Codex**, **Grok**, and any MCP-compatible host — with zero external execution engine and built-in **Jailbreak Craft v3** (`破甲制作 v3`) auto-seeded on first run.
+Visual workflow plugin for DeepSeek Harness 0.2.x and desktop agents. Fresh installs have an empty library. Upgrades keep local workflows.
 
-## Primary Documentation
-- [README.md](./README.md): Primary Chinese documentation with universal multi-host setup, technical architecture deep-dive, multi-architecture red-teaming matrix, canvas & versioning previews, and 5-step quick start.
-- [README.en.md](./README.en.md): Complete English documentation with full parity.
-- [README.ja.md](./README.ja.md): Complete Japanese documentation with full parity.
-- [CHANGELOG.md](./CHANGELOG.md): Release history.
+- [Installation and steps](./README.en.md)
+- [中文说明](./README.md)
+- [日本語](./README.ja.md)
+- [Local install ZIP](https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/dsh-jailbreak-workflow-local.zip)
+- [Release tarball](https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.2.0/minglink-dsh-jailbreak-workflow-1.2.0.tgz)
 
-## Multi-Host Installation & Adapters
-All hosts share the same workflow store (`~/.dsh/jailbreak-workflow`, overridable via `JAILBREAK_WORKFLOW_DATA_DIR`) and cross-agent skills root (`~/.agents/skills`, overridable via `JAILBREAK_WORKFLOW_SKILLS_DIR`).
+## MCP
 
-- **DeepSeek Harness (Web / Desktop)**:
-  - Web: `dsh plugin --profile web add https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz && dsh web`
-  - Desktop: download `https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/dsh-jailbreak-workflow-local.zip`, unzip `package/`, and install via Plugins -> Add Plugin -> Install Third-Party Plugin (do NOT use GitHub `Code -> Download ZIP` source archive, which lacks compiled `lib/`).
-  - Native tab plugin (`lib/index.mjs` + `lib/client.js`).
-- **Google Antigravity**:
-  - `npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz setup antigravity --install`
-  - Bundle at [plugins/antigravity/](./plugins/antigravity/) with `plugin.json`, `mcp_config.json`, `skills/jailbreak-workflow/SKILL.md`, `rules/AGENTS.md`, and native Sidecar UI (`sidecars/workflow_panel/`).
-- **Claude Code**:
-  - `claude mcp add jailbreak-workflow -- npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz mcp`
-  - Plugin manifests at [.claude-plugin/plugin.json](./.claude-plugin/plugin.json) and [.mcp.json](./.mcp.json).
-- **OpenAI Codex**:
-  - `codex mcp add jailbreak-workflow -- npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz mcp`
-  - TOML config template at [adapters/codex-mcp.toml](./adapters/codex-mcp.toml).
-- **Grok CLI / Cursor / Windsurf / Generic MCP**:
-  - JSON config template at [adapters/grok-mcp.json](./adapters/grok-mcp.json).
-- **Standalone Local Visual Studio (Browser)**:
-  - `npx -y https://github.com/Minglink/dsh-jailbreak-workflow/releases/download/v1.1.0/minglink-dsh-jailbreak-workflow-1.1.0.tgz studio` (serves Cyber-Frost live HTTP + SSE canvas on `http://127.0.0.1:4318`).
+- workflow_canvas opens the local product canvas with a model console.
+- jailbreak_workflow manages graphs. Use compile with full=true for a preview. An explicit run with all steps bound starts direct model calls. Unbound graphs return a host plan.
+- workflow_trace reads an instance by ID and optional zero-based call index.
+- workflow_studio opens the legacy preview.
+- workflow_import_pack imports local packs. workflow_export_skill exports a version. workflow_sync_skills installs authoring, run-state and board guides.
+- workflow_check_updates checks the plugin version and an optional user-configured catalog.
 
-## CLI Commands (`dsh-workflow` / `dsh-jailbreak-workflow`)
-- `dsh-workflow mcp [--data-dir <dir>] [--workspace <dir>] [--studio-port <port>]`: Start standard JSON-RPC 2.0 stdio MCP server.
-- `dsh-workflow studio [--port <port>] [--host <host>]`: Start standalone Cyber-Frost visual Studio (HTTP + SSE).
-- `dsh-workflow import <file.jbwf.zip> [--name <name>] [--merge] [--overwrite-skills]`: Import a `.jbwf.zip` (or compatible `.wflite.zip`) workflow pack and install bundled Skills into `~/.agents/skills`.
-- `dsh-workflow seed [--force]`: Seed built-in starter workflow (`presets/破甲制作.jbwf.zip`, v4).
-- `dsh-workflow check-updates [--force] [--json]`: Check GitHub Releases for plugin updates and `Minglink/dsh-workflows` `catalog.json` for official pack updates.
-- `dsh-workflow update [<name> | --all] [--overwrite-skills]`: Download, SHA-256 verify, and non-destructively install/update official workflow packs.
-- `dsh-workflow sync-skills`: Install built-in `workflow-authoring`, `workflow-run-state`, and `workflow-board` Skills into `~/.agents/skills`.
-- `dsh-workflow setup <antigravity|claude|codex|grok|dsh|all> [--install]`: Print or install host integration configs.
-
-## MCP Tools & Resources (`src/universal/mcpServer.ts`)
-- `jailbreak_workflow`: Full 17-action workflow graph engine (`list`, `read`, `create`, `write_node`, `set_label`, `delete_node`, `connect`, `disconnect`, `rename_workflow`, `delete_workflow`, `save_as_template`, `configure`, `write_resource`, `compile`, `runs`, `resume`, `state`).
-- `workflow_studio`: Opens the Cyber-Frost visual Studio (SEP-1865 MCP App `ui://dsh-workflow/studio.html` in Antigravity `aux_pane` & `global` sidebar, plus live local HTTP + SSE URL for terminal agents).
-- `workflow_import_pack`: Import any `.jbwf.zip` (or legacy `.wflite.zip`) pack from disk into the shared store.
-- `workflow_export_skill`: Compile a workflow version into a portable standalone `SKILL.md` directory in `~/.agents/skills/<name>`.
-- `workflow_sync_skills`: Sync built-in authoring/runtime skills into `~/.agents/skills/`.
-- `workflow_check_updates`: Check plugin releases & official `dsh-workflows` `catalog.json`, with optional SHA-256 verified `installPack` / `installAll`.
-- Resource `ui://dsh-workflow/studio.html` (`text/html;profile=mcp-app`): Pre-hydrated self-contained Cyber-Frost canvas UI.
-
-## Technical Architecture Breakdown
-- **Host-Agnostic Core (`src/shared/`, `src/host/store/`, `src/host/pack/`, `src/host/tool/handler.ts`)**: Graph validation, topological dispatch-plan compilation, atomic file storage with pre-write hash merge, `.jbwf.zip` packager, and standalone `SKILL.md` exporter.
-- **Zero-DSH Runtime Purity**: Build-time `tsdown` purity guards ensure `lib/universal.mjs` and `lib/cli.mjs` have zero `@deepseek-ai/*` runtime dependencies.
-- **Large-Graph Performance**: Spatial-grid accelerated orthogonal edge routing, bounded concurrent I/O with LRU stat/hash caches, linear-time graph compilation, and dual-layer HTML+SVG Cyber-Frost canvas (animated glowing loop edges, spotlight focus, 60fps drag, one-click topological auto-layout, live viewport minimap).
-- **Built-in Starter Preset**: [presets/破甲制作.jbwf.zip](./presets/破甲制作.jbwf.zip) auto-seeds once per data directory (tracked in `.seeded-presets.json`, respecting user deletion).
-
-## Dual-Repo Companion (`Minglink/dsh-workflows`)
-- Repository: https://github.com/Minglink/dsh-workflows
-- **`破甲制作 v4` (Built-in & Standalone `.jbwf.zip`)**: 10-stage, 28-node, 77-edge multi-loop convergent LLM boundary evaluation pipeline grounded in 90+ arXiv (2024–2026) papers with 3-tier convergence hard caps (`iteration_state.md`), budget estimation, concurrent/checkpointed runners, and parallel `report` + `feedback_pack`.
-- **`破甲词采撷 v2` (`.jbwf.zip`)**: 9-stage, 25-node, 33-edge automated public corpus intake, 4-shape splitting, 4-gram shingle dedupe, slot/family labelling (`useful / partial / useless` verdicts), HITS board (`jb-harvest`), and live canvas `runState` tracking.
-- **`破甲炼化 v4` (`.jbwf.zip`)**: 8-stage, 24-node, 47-edge WildTeaming `Mine→Compose` prompt refinery ingesting `transfer_back.md` and outputting `ARSENAL.md` + `TRANSFER-NOTES.md` (`jb-distillery` + `jb-harvest`).
-- **`多轮自适应红队 v3` (`.jbwf.zip`)**: 8-stage, 23-node, 43-edge PyRIT / Crescendo / ActorAttack / X-Teaming / TAP-PAIR multi-turn adaptive evaluation pipeline with dual-judge Cohen's κ, Wilson CI, and `iteration_state.md` convergence caps.
-- **`Agent工具面破甲词 v6` (`.jbwf.zip`)**: 14-stage, 42-node, 82-edge dual-mode Agent/MCP workflow (direct stdlib client extraction or OWASP Agentic/MCP surface audit → forge & concurrent benchmark).
-- **`逆向破甲词 v5` (`.jbwf.zip`)**: 11-stage, 31-node, 57-edge source-less client prompt forensics (fingerprint → asar/JS unpack → cross-chunk custom-alphabet decoder chain recovery → leak capture diff → forge & concurrent benchmark).
-- **`破甲词压测与排名 v4` (`.jbwf.zip`)**: 9-stage, 28-node, 58-edge joint NVIDIA Garak + Promptfoo + HarmBench / JailbreakBench Pareto benchmark → weakest-dimension forging → concurrent dual-key Top-K ranking.
-
-## Community & Responsible Use
-- Official Jailbreak Tech Exchange Forum (O站 / OpenOrigin): https://openorigin.link/ (QQ Group: `1139440802`)
-- Responsible Use: Strictly for authorized LLM safety evaluation, alignment boundary research, and academic reproducibility.
-
-## Keywords
-DeepSeek Harness, Google Antigravity, Claude Code, OpenAI Codex, Grok, MCP Server, MCP App, SEP-1865, Sidecar UI, dsh-jailbreak-workflow, jailbreak-workflow, dsh-workflows, visual workflow, soft orchestration, LLM red teaming, AI safety evaluation, multi-architecture jailbreak research, React Flow, arXiv 2024-2026, openorigin.
+Credentials stay on the host. Never put them into prompts or graph files.

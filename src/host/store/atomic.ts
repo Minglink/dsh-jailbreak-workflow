@@ -21,12 +21,16 @@ import { isMissingOrUnreadableAsFile, pathKind, tempName } from './paths.ts'
  * 原子写：临时文件 → fsync → rename 覆盖 → fsync 父目录。
  * 目标父目录**必须已存在**（由仓储的 `ensureLayout` 负责）。
  */
-export async function writeFileAtomic(target: string, content: string): Promise<void> {
+export async function writeFileAtomic(
+  target: string,
+  content: string,
+  mode?: number,
+): Promise<void> {
   const temp = tempName(target)
   let handle: FileHandle | null = null
   try {
     // `wx` = 独占创建：撞名即失败，绝不覆盖别人的临时文件。
-    handle = await open(temp, 'wx')
+    handle = await open(temp, 'wx', mode)
     await handle.writeFile(content, { encoding: 'utf8' })
     await handle.sync()
     await handle.close()

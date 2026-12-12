@@ -32,6 +32,7 @@ import { byId, cycleHasNoExit, edgeWhen, type GraphAnalysis } from './graph.ts'
 import { customAnswers, describeInput, effectiveAnswer, orderedInputs } from './inputs.ts'
 import { MEMORY_SKILL_FILE, PLAN_SECTIONS, TASK_SECTIONS, VERDICT_PREFIX } from './limits.ts'
 import { displayName, idKey, isResource, isStep, resourceIdFor, writeDocument } from './model.ts'
+import { usesStepModels } from './models.ts'
 import { isVerdictWhen } from './naming.ts'
 import { isAbsoluteRoot, normalizeRoot, resolveItemPath } from './outputPaths.ts'
 import { hasInstanceVar, INSTANCE_VAR, SKILL_VAR, skillPath } from './pathVars.ts'
@@ -655,6 +656,9 @@ function askNotes(data: InputData): string[] {
 
 /** 怎么执行：执行方式、复用执行者、任务不是命令、派发、交接（只讲概念）、证据。 */
 function executionSection(facts: PlanFacts, ctx: RenderContext): string {
+  if (ctx.dialect.id === 'dsh' && usesStepModels(facts.document)) {
+    return [PLAN_SECTIONS.execution, `- **执行方式**：${ctx.dialect.stepModels}`].join('\n')
+  }
   const mode = facts.document.settings?.mode ?? 'auto'
   const reuse = facts.document.settings?.reuse ?? 'auto'
   const leader = mode === 'subagent' || mode === 'team'

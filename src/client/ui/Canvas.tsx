@@ -141,6 +141,7 @@ import type { FocusFile } from './Handoff.tsx'
 import hand from './handoff.module.css'
 import { Icon, type IconName } from './Icon.tsx'
 import { ACCESS_COLOR, type Access, WHEN_COLOR, type WhenKind, whenKind } from './lines.ts'
+import { StepModel } from './ModelConsole.tsx'
 import {
   FadeRing,
   SwapIcon,
@@ -247,6 +248,7 @@ interface StepRun {
 }
 
 interface StepData extends Record<string, unknown> {
+  modelRef?: string
   title: string
   /** 挂着读写线的连接点（这些点才显示出来）。 */
   used: readonly string[]
@@ -590,6 +592,7 @@ const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): React.J
       ) : (
         <p className={css.cardBody}>{data.excerpt}</p>
       )}
+      <StepModel step={id} value={data.modelRef} />
       <Handle
         id="out"
         type="source"
@@ -2726,6 +2729,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
             used,
             title:
               node.data.label === undefined || node.data.label === '' ? node.id : node.data.label,
+            modelRef: node.data.modelRef,
             look: lookOf(node.id, node.data),
             // 写了描述就用描述（那是给人看的一句话），没写才摘提示词。
             excerpt:

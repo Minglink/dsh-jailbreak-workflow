@@ -279,16 +279,6 @@ export function HubSettings(props: {
               <span className={hub.itemTitle}>{t('cfg.packsTitle')}</span>
               <span className={hub.itemDesc}>{t('cfg.packsDesc')}</span>
             </div>
-            <div className={hub.itemEnd}>
-              <a
-                className={cx(ui.btn, ui.small)}
-                href="https://github.com/Minglink/dsh-workflows"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t('cfg.packsAction')}
-              </a>
-            </div>
           </div>
         </Group>
       </div>

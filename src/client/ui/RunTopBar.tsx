@@ -111,7 +111,7 @@ export function RunTopBar(
 ): React.JSX.Element {
   const { t, summary, state, slots } = props
   const [copied, setCopied] = useState(false)
-  const progress = state === null ? null : progressOf(state)
+  const progress = props.tracking?.progress ?? (state === null ? null : progressOf(state))
   return (
     <>
       {slots.trigger !== null &&
@@ -130,7 +130,10 @@ export function RunTopBar(
         summary !== undefined &&
         createPortal(
           <>
-            {state !== null && summary.statePath !== undefined ? (
+            {props.tracking &&
+            (props.tracking.status === 'running' || state?.status !== props.tracking.status) ? (
+              <RunStatusBadge t={t} status={props.tracking.status} />
+            ) : state !== null && summary.statePath !== undefined ? (
               <HubRunStatus
                 t={t}
                 status={state.status}
@@ -147,7 +150,11 @@ export function RunTopBar(
             )}
             {progress !== null && (
               <span className={run.progress} data-testid="wl-run-progress">
-                <SwapText pop text={`${progress.done}/${progress.total}`} />
+                {props.tracking ? (
+                  `${progress.done}/${progress.total}`
+                ) : (
+                  <SwapText pop text={`${progress.done}/${progress.total}`} />
+                )}
               </span>
             )}
           </>,

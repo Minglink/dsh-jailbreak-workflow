@@ -101,6 +101,8 @@ export function createWorkflowRpc(carrier: RpcCarrier): WorkflowRpc {
         throw new WorkflowRpcError(result.error.code, result.error.message, result.error.details)
       }
       // 形状由 host 保证；这里只挡"不是对象"这一种坏信封，不重复做逐字段校验。
+      if (result.value === null && endpoint === 'models/trace')
+        return result.value as WorkflowRpcMap[K]['result']
       if (result.value === null || typeof result.value !== 'object') {
         throw new Error('jailbreak_workflow rpc: malformed payload')
       }

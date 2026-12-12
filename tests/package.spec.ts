@@ -177,6 +177,16 @@ describe.skipIf(!existsSync(fileURLToPath(new URL('../lib/index.mjs', import.met
       expect(statSync(path).size).toBeGreaterThan(0)
     })
 
+    it('安装包不携带预置工作流', () => {
+      expect(coveredByFiles('presets/example.jbwf.zip', manifest.files ?? [])).toBe(false)
+      expect(coveredByFiles('presets/example.wflite.zip', manifest.files ?? [])).toBe(false)
+    })
+
+    it('独立画布入口随安装包发布', () => {
+      expect(coveredByFiles('lib/canvas.js', manifest.files ?? [])).toBe(true)
+      expect(read('lib/canvas.js')).toContain('wl-model-progress')
+    })
+
     it('声明之间的相对引用都指得到实处', () => {
       const pending = advertisedDeclarations().map(onDisk)
       const visited = new Set<string>()
@@ -212,7 +222,7 @@ describe.skipIf(!existsSync(fileURLToPath(new URL('../lib/index.mjs', import.met
     it('README 里引用的本地文件与图片都在发布包里，不会缺文件或裂图', () => {
       const referenced = new Set<string>()
       const autoPacked = new Set(['LICENSE', 'README.md', 'package.json'])
-      for (const file of ['README.md', 'README.en.md', 'llms.txt']) {
+      for (const file of ['README.md', 'README.en.md', 'README.ja.md', 'llms.txt']) {
         const content = read(file)
         for (const match of content.matchAll(/(?:src|href)="\.\/([^"#?]+)"/gu))
           referenced.add(match[1] as string)

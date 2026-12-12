@@ -87,7 +87,7 @@ export interface PluginUpdateInfo {
   tarballUrl: string | null
 }
 
-/** `Minglink/dsh-workflows/catalog.json` 里的单条工作流包记录。 */
+/** `catalog.json` 里的单条工作流包记录。 */
 export interface CatalogWorkflowEntry {
   name: string
   version: number

@@ -19,7 +19,7 @@ import z from '@deepseek-ai/schemastery'
 export const WORKFLOW_SETTINGS_NS = 'jailbreak-workflow'
 
 /** 插件在 profile 里的那一行的 id（`cordis.patch.yml` 的 `insert.id`）。 */
-export const WORKFLOW_ROW_ID = 'jailbreak-workflow'
+export { WORKFLOW_ROW_ID } from '../shared/wire.ts'
 
 /** 解析后的活配置。 */
 export interface WorkflowSettings {
@@ -44,7 +44,7 @@ export interface WorkflowSettings {
 export const Config = z.object({
   dataDir: z.string().default(dshHomePath('jailbreak-workflow')).volatile(),
   saveDebounceMs: z.number().min(0).default(400).volatile(),
-  maxNodes: z.number().min(1).default(400).volatile(),
+  maxNodes: z.number().min(1).default(2500).volatile(),
   maxResultBytes: z.number().min(1024).default(262_144).volatile(),
   installSkill: z.boolean().default(true).volatile(),
   checkUpdates: z.boolean().default(true).volatile(),

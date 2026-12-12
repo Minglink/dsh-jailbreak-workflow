@@ -5,8 +5,7 @@
  * 注册**唯一的模型可见工具** `jailbreak_workflow`（17 个 action，没有档位开关）；把**画布 RPC**
  * 挂到共享 Connection 的 `/api` 通道上（只在有 web 的 profile 里挂，缺它不影响工具可用）。
  *
- * 这个插件**不执行任何节点**：它只管理文件、渲染画布、把图编译成一份派发计划，
- * 拿到计划的模型自己决定怎么执行。插件不调度，就没有并发/超时/重试/锁/心跳/恢复。
+ * 有模型绑定的图由插件按步骤调用提供方。未绑定的图沿用宿主派发计划。
  * 每次执行都是一个工作流实例：图的快照 + 工作区里的实例目录（任务描述、默认产出）。开了「记录运行状态」
  * 的图还带一份状态：主 agent 经工具的 `state` 动作记进度，用户在画布上看、改，改动通知回模型。
  *
@@ -27,8 +26,10 @@ import { registerAuthoringSkill } from './host/authoringSkill.ts'
 import { registerBoardSkill } from './host/boardSkill.ts'
 import { CONFIG_KEYS, Config, WORKFLOW_ROW_ID, type WorkflowSettings } from './host/config.ts'
 import type { SkillLister } from './host/hostFs.ts'
+import { ModelStore, modelHome } from './host/models/catalog.ts'
+import { ModelExecutor } from './host/models/executor.ts'
 import type { SettingsPort } from './host/pluginConfig.ts'
-import { registerWorkflowRpc } from './host/rpc.ts'
+import { registerWorkflowRpc } from './host/rpcTransport.ts'
 import { createNotify } from './host/runs/notice.ts'
 import { RunService } from './host/runs/service.ts'
 import { registerRunStateSkill } from './host/runs/skill.ts'
@@ -40,7 +41,6 @@ import { registerWorkflowTool } from './host/tool/tool.ts'
 import { pluginVersion } from './host/version.ts'
 import type { WorkflowDocument } from './shared/types.ts'
 import { validateDocument } from './shared/validate.ts'
-import { createUniversalRuntime } from './universal/runtime.ts'
 
 /** Host 插件名（也是 profile patch 那行的 id）。 */
 export const name = WORKFLOW_ROW_ID
@@ -92,21 +92,13 @@ export async function apply(ctx: Context, config: WorkflowSettings): Promise<voi
   const layout = await repository.ensureLayout()
   if (!layout.ok) {
     ctx.logger.warn(`[jailbreak-workflow] 数据目录不可用：${layout.error.message}`)
-  } else if (process.env.VITEST === undefined) {
-    // 首次启动自动导入内置起始工作流（破甲制作 v3），已存在或曾删除则跳过。
-    const seeder = createUniversalRuntime({
-      dataDir: dataDirAtStart,
-      skillsRoot: join(homedir(), '.agents', 'skills'),
-    })
-    await seeder.seedBundledPresets().catch((err: unknown) => {
-      ctx.logger.warn(
-        `[jailbreak-workflow] 内置工作流预置跳过：${err instanceof Error ? err.message : String(err)}`,
-      )
-    })
   }
 
   // 工作流实例：建实例、出计划、读写运行状态、把用户的改动通知给模型。
+  const models = new ModelExecutor(new ModelStore(modelHome(dataDirAtStart)), dataDirAtStart)
+  ctx.effect(() => () => models.dispose(), 'jailbreak-workflow: model calls')
   const runs = new RunService({
+    models,
     dataDir,
     validate,
     notify: createNotify(ctx),

@@ -32,7 +32,6 @@ const mod = entryPath
 const { createUniversalRuntime, renderStudioHtml } = mod
 const runtime = createUniversalRuntime()
 await runtime.ensureReady()
-await runtime.seedBundledPresets().catch(() => {})
 
 function jsonResp(body, status = 200) {
   return new Response(JSON.stringify(body), {

@@ -94,6 +94,7 @@ function nodeFields(before: WorkflowNode, after: WorkflowNode): string[] {
     ...(text(a.label) === text(b.label) ? [] : ['label']),
     ...(text(a.description) === text(b.description) ? [] : ['description']),
     ...(a.icon === b.icon && a.color === b.color ? [] : ['look']),
+    ...(a.modelRef === b.modelRef ? [] : ['modelRef']),
     ...((a.prompt ?? '') === (b.prompt ?? '') ? [] : ['prompt']),
   ]
 }
@@ -201,6 +202,7 @@ const FIELD_TEXT: Record<string, string> = {
   description: '描述',
   look: '图标与颜色',
   prompt: '提示词',
+  modelRef: '模型',
   items: '内容',
   question: '问题',
   kind: '题型',

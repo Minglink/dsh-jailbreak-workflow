@@ -293,6 +293,13 @@ export async function startStudioServer(
           sendJson(res, 400, { error: { code: 'invalid_args', message: 'action is required' } })
           return
         }
+        // 旧版 Studio 只提供预览，不能通过跨域工具入口触发账号计费。
+        if (body.action === 'compile' && body.full !== true) {
+          sendJson(res, 400, {
+            error: { code: 'blocked', message: 'Use workflow_canvas or MCP for execution.' },
+          })
+          return
+        }
         const result = await runtime.callTool(body)
         sendJson(res, 200, result)
         return

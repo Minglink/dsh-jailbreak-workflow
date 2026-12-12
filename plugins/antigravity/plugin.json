@@ -1,9 +1,9 @@
 {
   "name": "jailbreak-workflow",
   "displayName": "jailbreak-workflow",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "logo": "assets/icon.webp",
-  "description": "Universal visual soft-workflow studio and multi-architecture LLM red-teaming workflow engine paired with Minglink/dsh-workflows (Sidecar Canvas + MCP Server + Skills).",
+  "description": "Visual workflows with step-specific model bindings, a local canvas and per-run progress, handoff history and usage metrics.",
   "author": {
     "name": "Minglink",
     "url": "https://github.com/Minglink"
