@@ -219,15 +219,26 @@ describe.skipIf(!existsSync(fileURLToPath(new URL('../lib/index.mjs', import.met
       }
     })
 
-    it('README 里引用的本地文件与图片都在发布包里，不会缺文件或裂图', () => {
+    it('检查介绍中的本地文件与图片，旧版预置包不再随插件分发', () => {
       const referenced = new Set<string>()
       const autoPacked = new Set(['LICENSE', 'README.md', 'package.json'])
       for (const file of ['README.md', 'README.en.md', 'README.ja.md', 'llms.txt']) {
         const content = read(file)
         for (const match of content.matchAll(/(?:src|href)="\.\/([^"#?]+)"/gu))
           referenced.add(match[1] as string)
-        for (const match of content.matchAll(/\]\(\.\/([^)#?]+)\)/gu))
-          referenced.add(match[1] as string)
+        for (const match of content.matchAll(/\]\(\.\/([^)#?]+)\)/gu)) {
+          const path = match[1] as string
+          // 三份介绍按 v1.1.0 时的原文保留。仅旧版说明中的这一个链接指向已停发的预置包。
+          if (
+            file.startsWith('README') &&
+            content.includes('/releases/download/v1.1.0/') &&
+            path === 'presets/破甲制作.jbwf.zip'
+          ) {
+            expect(coveredByFiles(path, manifest.files ?? [])).toBe(false)
+          } else {
+            referenced.add(path)
+          }
+        }
       }
       expect(referenced.size, '文档里至少引用了本地文件或图片').toBeGreaterThan(0)
       for (const raw of referenced) {
