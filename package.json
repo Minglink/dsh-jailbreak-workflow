@@ -97,6 +97,28 @@
   ],
   "dsh": {
     "manifestVersion": 1,
+    "dataDirsVersion": 2,
+    "dataDirs": [
+      {
+        "id": "jailbreak-workflow-data",
+        "root": "dshHome",
+        "path": "jailbreak-workflow",
+        "env": [
+          "JAILBREAK_WORKFLOW_DATA_DIR"
+        ],
+        "allowOutsideHome": true,
+        "role": "config",
+        "label": {
+          "zh": "工作流、模板与记忆",
+          "en": "Workflows, templates & memories"
+        },
+        "exclude": [
+          ".pack",
+          ".dispatch",
+          ".tmp-*"
+        ]
+      }
+    ],
     "client": {
       "platform": "web",
       "inject": [
